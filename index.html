@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#120f0d" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Malvivir</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-left">
+      <div class="lvl-badge"><span>NV</span><b id="hud-level">1</b></div>
+      <div class="bars">
+        <div class="bar hp"><div class="fill" id="hud-hp-fill"></div><span id="hud-hp-text">100 / 100</span></div>
+        <div class="bar xp"><div class="fill" id="hud-xp-fill"></div></div>
+      </div>
+    </div>
+    <div class="hud-right">
+      <div class="stat"><small>OLEADA</small><b id="hud-wave">1</b></div>
+      <div class="stat"><small>BAJAS</small><b id="hud-kills">0</b></div>
+      <div class="stat"><small>PUNTOS</small><b id="hud-score">0</b></div>
+    </div>
+  </div>
+
+  <!-- Botón de silencio -->
+  <button id="btn-mute" class="icon-btn" aria-label="Silenciar sonido" title="Silenciar (M)">
+    <svg class="ico-on" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+    <svg class="ico-off" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" /><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+  </button>
+
+  <!-- Control 2: botón de disparo (el joystick se dibuja en el canvas) -->
+  <button id="btn-fire" class="hidden" aria-label="Disparar">
+    <svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="13" fill="none" stroke="currentColor" stroke-width="3" /><path d="M24 4v10M24 34v10M4 24h10M34 24h10" stroke="currentColor" stroke-width="3" stroke-linecap="round" /><circle cx="24" cy="24" r="3" fill="currentColor" /></svg>
+  </button>
+
+  <div id="pc-hint" class="hidden">
+    <span><kbd>WASD</kbd>/<kbd>↑↓←→</kbd> mover</span>
+    <span><kbd>Espacio</kbd>/<kbd>Clic</kbd> disparar</span>
+  </div>
+
+  <!-- Pantalla de inicio -->
+  <section id="screen-start" class="screen">
+    <div class="panel">
+      <h1 class="title">MALVIVIR</h1>
+      <p class="tagline">El mundo murió. Tú todavía no.</p>
+      <button id="btn-play" class="btn primary">JUGAR</button>
+      <div class="controls-help" id="controls-help"></div>
+      <p class="best" id="best-start"></p>
+    </div>
+  </section>
+
+  <!-- Subida de nivel -->
+  <section id="screen-levelup" class="screen hidden">
+    <div class="levelup-wrap">
+      <h2 class="lu-title">¡SUBES DE NIVEL!</h2>
+      <p class="lu-sub" id="lvl-sub">Elige una mejora</p>
+      <div class="cards" id="cards"></div>
+    </div>
+  </section>
+
+  <!-- Game Over -->
+  <section id="screen-over" class="screen hidden">
+    <div class="panel">
+      <h2 class="over-title">HAS MUERTO</h2>
+      <p class="tagline" id="over-quote">Malvivir no es vivir… pero casi.</p>
+      <div class="summary">
+        <div><small>Oleada alcanzada</small><b id="sum-wave">1</b></div>
+        <div><small>Nivel</small><b id="sum-level">1</b></div>
+        <div><small>Zombis eliminados</small><b id="sum-kills">0</b></div>
+        <div><small>Tiempo</small><b id="sum-time">0:00</b></div>
+        <div class="wide"><small>Puntuación</small><b id="sum-score">0</b></div>
+      </div>
+      <p class="best" id="best-over"></p>
+      <button id="btn-retry" class="btn primary">REINTENTAR</button>
+    </div>
+  </section>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
