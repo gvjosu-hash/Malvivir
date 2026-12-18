@@ -26,6 +26,7 @@
       <div class="stat"><small>OLEADA</small><b id="hud-wave">1</b></div>
       <div class="stat"><small>BAJAS</small><b id="hud-kills">0</b></div>
       <div class="stat"><small>PUNTOS</small><b id="hud-score">0</b></div>
+      <div class="stat crystal"><small>CRISTALES</small><b id="hud-crystals">0</b></div>
     </div>
   </div>
 
@@ -38,6 +39,7 @@
   <!-- Control 2: botón de disparo (el joystick se dibuja en el canvas) -->
   <button id="btn-fire" class="hidden" aria-label="Disparar">
     <svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="13" fill="none" stroke="currentColor" stroke-width="3" /><path d="M24 4v10M24 34v10M4 24h10M34 24h10" stroke="currentColor" stroke-width="3" stroke-linecap="round" /><circle cx="24" cy="24" r="3" fill="currentColor" /></svg>
+    <span class="ammo" id="ammo">14</span>
   </button>
 
   <div id="pc-hint" class="hidden">
@@ -65,6 +67,30 @@
     </div>
   </section>
 
+  <!-- Tiendita entre oleadas -->
+  <section id="screen-shop" class="screen hidden">
+    <div class="shop-wrap">
+      <h2 class="shop-title">LA TIENDITA</h2>
+      <p class="shop-sub" id="shop-sub">Oleada superada. Gasta lo que tengas… o lo que eres.</p>
+      <div class="wallet">
+        <div class="coin crystal"><i id="wallet-crystal-ico"></i><span><small>CRISTALES</small><b id="wallet-crystals">0</b></span></div>
+        <div class="coin blood"><i id="wallet-blood-ico"></i><span><small>SANGRE (VIDA)</small><b id="wallet-blood">100 / 100</b></span></div>
+      </div>
+      <div class="shop-cols">
+        <div class="shop-col">
+          <h3 class="col-title crystal">Pagar con cristales</h3>
+          <div class="shop-list" id="shop-crystal"></div>
+        </div>
+        <div class="shop-col">
+          <h3 class="col-title blood">Pagar con tu sangre</h3>
+          <p class="col-note">Más poder, pero empiezas la oleada herido. Nunca te deja por debajo de 1.</p>
+          <div class="shop-list" id="shop-blood"></div>
+        </div>
+      </div>
+      <button id="btn-shop-continue" class="btn primary">SIGUIENTE OLEADA</button>
+    </div>
+  </section>
+
   <!-- Game Over -->
   <section id="screen-over" class="screen hidden">
     <div class="panel">
@@ -75,6 +101,8 @@
         <div><small>Nivel</small><b id="sum-level">1</b></div>
         <div><small>Zombis eliminados</small><b id="sum-kills">0</b></div>
         <div><small>Tiempo</small><b id="sum-time">0:00</b></div>
+        <div><small>Cristales recogidos</small><b id="sum-crystals">0</b></div>
+        <div><small>Sangre gastada</small><b id="sum-blood">0</b></div>
         <div class="wide"><small>Puntuación</small><b id="sum-score">0</b></div>
       </div>
       <p class="best" id="best-over"></p>

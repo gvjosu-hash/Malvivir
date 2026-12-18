@@ -131,6 +131,37 @@ export class Sfx {
     });
   }
 
+  reload() {
+    if (!this._ok("reload", 150)) return;
+    this._noise({ dur: 0.05, vol: 0.2, filter: "bandpass", freq: 2500, q: 4 });
+    this._tone({ type: "square", f0: 300, f1: 180, dur: 0.05, vol: 0.05 });
+  }
+
+  reloadDone() {
+    if (!this._ok("reloadDone", 150)) return;
+    this._noise({ dur: 0.04, vol: 0.25, filter: "bandpass", freq: 1800, q: 5 });
+    this._noise({ dur: 0.06, vol: 0.25, filter: "bandpass", freq: 1200, q: 5, delay: 0.07 });
+  }
+
+  buy() {
+    if (!this._ok("buy", 60)) return;
+    this._tone({ type: "square", f0: 988, dur: 0.07, vol: 0.07 });
+    this._tone({ type: "square", f0: 1319, dur: 0.16, vol: 0.07, delay: 0.07 });
+  }
+
+  bloodBuy() {
+    if (!this._ok("blood", 80)) return;
+    // Latido + chapoteo
+    this._tone({ type: "sine", f0: 70, f1: 40, dur: 0.18, vol: 0.5 });
+    this._tone({ type: "sine", f0: 65, f1: 38, dur: 0.2, vol: 0.4, delay: 0.2 });
+    this._noise({ dur: 0.25, vol: 0.25, filter: "lowpass", freq: 900, freq1: 200 });
+  }
+
+  fail() {
+    if (!this._ok("fail", 120)) return;
+    this._tone({ type: "sawtooth", f0: 140, f1: 110, dur: 0.18, vol: 0.1 });
+  }
+
   click() {
     if (!this._ok("click", 50)) return;
     this._tone({ type: "square", f0: 660, f1: 880, dur: 0.06, vol: 0.06 });

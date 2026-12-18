@@ -10,6 +10,9 @@ export const PLAYER = {
   range: 400, // alcance del auto-apuntado
   pickupRadius: 95, // radio del imán de XP
   invuln: 0.85, // invulnerabilidad tras recibir daño
+  magSize: 14, // balas por cargador
+  reloadTime: 1.15, // segundos de recarga
+  autoReloadIdle: 1.1, // recarga táctica si dejas de disparar este tiempo
 };
 
 export const ZOMBIE_TYPES = {

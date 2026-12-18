@@ -21,6 +21,11 @@ export class Player {
     this.pierce = 0;
     this.crit = 0.05;
     this.regen = 0;
+    this.magSize = PLAYER.magSize;
+    this.ammo = this.magSize;
+    this.reloadTime = PLAYER.reloadTime;
+    this.reloadT = 0; // > 0 mientras recarga
+    this.idleT = 0; // tiempo sin disparar
     this.upgrades = {};
 
     this.fireCd = 0;
@@ -163,6 +168,12 @@ export class Orb {
       this.vy += (dy / d) * pull * dt;
       this.vx *= 1 - damp(4, dt);
       this.vy *= 1 - damp(4, dt);
+      // Si está lejos (p. ej. aspirado al acabar la oleada), volar rápido hacia el jugador
+      if (d > player.pickupRadius) {
+        const sp = Math.max(Math.hypot(this.vx, this.vy), 650);
+        this.vx = (dx / d) * sp;
+        this.vy = (dy / d) * sp;
+      }
     } else {
       this.vx *= 1 - damp(5, dt);
       this.vy *= 1 - damp(5, dt);

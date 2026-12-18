@@ -4,6 +4,7 @@ import { Input } from "./input.js";
 import { Renderer } from "./render.js";
 import { Sfx } from "./audio.js";
 import { formatTime } from "./utils.js";
+import { SHOP_ITEMS, CURRENCY_ICON, itemState } from "./shop.js";
 
 const $ = (id) => document.getElementById(id);
 const BEST_KEY = "malvivir.best";
@@ -20,6 +21,7 @@ const game = new Game(sfx);
 const screens = {
   start: $("screen-start"),
   levelup: $("screen-levelup"),
+  shop: $("screen-shop"),
   over: $("screen-over"),
 };
 
@@ -111,6 +113,73 @@ function pickUpgrade(i) {
   game.chooseUpgrade(u); // puede volver a abrir la pantalla si hay más niveles pendientes
 }
 
+// ---------------------------------------------------------------- tiendita
+$("wallet-crystal-ico").innerHTML = CURRENCY_ICON.crystal;
+$("wallet-blood-ico").innerHTML = CURRENCY_ICON.blood;
+
+function onShop() {
+  $("shop-sub").textContent = `Oleada ${game.wave} superada. Gasta lo que tengas… o lo que eres.`;
+  renderShop();
+  showScreen("shop");
+  $("hud").classList.add("hidden");
+  $("screen-shop").scrollTop = 0;
+}
+
+function renderShop() {
+  const p = game.player;
+  $("wallet-crystals").textContent = game.crystals;
+  $("wallet-blood").textContent = `${Math.ceil(p.hp)} / ${Math.round(p.maxHp)}`;
+  for (const cur of ["crystal", "blood"]) {
+    const list = $(cur === "crystal" ? "shop-crystal" : "shop-blood");
+    list.innerHTML = "";
+    for (const item of SHOP_ITEMS.filter((i) => i.currency === cur)) {
+      const st = itemState(game, item);
+      const btn = document.createElement("button");
+      btn.className = "item" + (st.canBuy ? "" : " off");
+      btn.style.setProperty("--accent", item.color);
+      const lvl = item.max === Infinity ? "" : `<em>${st.level}/${item.max}</em>`;
+      const desc = item.gain ? `Cambia ${st.cost} de vida por ${item.gain(game)} cristales.` : item.desc;
+      const price = st.maxed
+        ? `<span class="price max">MÁX</span>`
+        : `<span class="price ${cur}"><i>${CURRENCY_ICON[cur]}</i>${st.cost}</span>`;
+      btn.innerHTML = `<div class="ico">${item.icon}</div>
+        <div class="txt"><h4>${item.name}${lvl}</h4><p>${desc}</p></div>${price}`;
+      btn.addEventListener("click", () => buyItem(item));
+      list.appendChild(btn);
+    }
+  }
+}
+
+function buyItem(item) {
+  if (game.state !== "shop") return;
+  sfx.unlock();
+  const ok = game.buy(item);
+  renderShop();
+  // Feedback visual sobre el objeto (re-renderizado) y la moneda
+  const list = $(item.currency === "crystal" ? "shop-crystal" : "shop-blood");
+  const idx = SHOP_ITEMS.filter((i) => i.currency === item.currency).indexOf(item);
+  const el = list.children[idx];
+  if (el) el.classList.add(ok ? "flash" : "deny");
+  if (ok) {
+    const coins = item.id === "b_sell" ? [".coin.blood", ".coin.crystal"] : [`.coin.${item.currency}`];
+    for (const sel of coins) {
+      const c = document.querySelector(sel);
+      c.classList.remove("bump");
+      void c.offsetWidth;
+      c.classList.add("bump");
+    }
+  }
+}
+
+function closeShop() {
+  if (game.state !== "shop") return;
+  sfx.click();
+  showScreen(null);
+  $("hud").classList.remove("hidden");
+  game.closeShop();
+}
+$("btn-shop-continue").addEventListener("click", closeShop);
+
 // --------------------------------------------------------------- game over
 function onGameOver(stats) {
   input.enabled = false;
@@ -127,6 +196,8 @@ function onGameOver(stats) {
   $("sum-kills").textContent = stats.kills;
   $("sum-time").textContent = formatTime(stats.time);
   $("sum-score").textContent = stats.score;
+  $("sum-crystals").textContent = stats.crystals;
+  $("sum-blood").textContent = stats.blood;
   $("best-over").textContent = isRecord ? "¡NUEVO RÉCORD!" : `Mejor puntuación: ${prevBest}`;
   const quotes = [
     "Malvivir no es vivir… pero casi.",
@@ -140,6 +211,7 @@ function onGameOver(stats) {
 
 game.onLevelUp = onLevelUp;
 game.onGameOver = onGameOver;
+game.onShop = onShop;
 
 // -------------------------------------------------------------------- HUD
 let hudCache = {};
@@ -166,6 +238,25 @@ function updateHud() {
   setText("hud-wave", String(game.wave));
   setText("hud-kills", String(game.kills));
   setText("hud-score", String(Math.floor(game.score)));
+  setText("hud-crystals", String(game.crystals));
+
+  // Munición y recarga en el botón de disparo
+  const reloading = p.reloadT > 0;
+  setText("ammo", reloading ? "RECARGANDO" : `${p.ammo} / ${p.magSize}`);
+  const rl = reloading ? (1 - p.reloadT / p.reloadTime).toFixed(2) : "0";
+  if (hudCache.rl !== rl) {
+    hudCache.rl = rl;
+    fireBtn.style.setProperty("--rl", rl);
+  }
+  if (hudCache.reloading !== reloading) {
+    hudCache.reloading = reloading;
+    fireBtn.classList.toggle("reloading", reloading);
+  }
+  const empty = !reloading && p.ammo <= Math.ceil(p.magSize * 0.2);
+  if (hudCache.empty !== empty) {
+    hudCache.empty = empty;
+    fireBtn.classList.toggle("empty", empty);
+  }
   const low = p.hp / p.maxHp < 0.3;
   if (hudCache.low !== low) {
     hudCache.low = low;
@@ -198,6 +289,7 @@ window.addEventListener("keydown", (e) => {
     if (n !== undefined) pickUpgrade(n);
   }
   if (e.code === "Enter" && (game.state === "menu" || game.state === "over")) play();
+  if (e.code === "Enter" && game.state === "shop") closeShop();
 });
 
 // ------------------------------------------------------------------- bucle

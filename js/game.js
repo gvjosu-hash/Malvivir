@@ -2,6 +2,7 @@
 import { PLAYER, MAX_ALIVE, waveConfig, xpForLevel } from "./config.js";
 import { Player, Zombie, Bullet, Orb, Particle, FloatingText, Decal } from "./entities.js";
 import { rollUpgrades, applyUpgrade } from "./upgrades.js";
+import { itemState } from "./shop.js";
 import { TAU, clamp, damp, dist2, pickWeighted, rand, randInt } from "./utils.js";
 
 const LIMITS = { particles: 520, texts: 70, decals: 140 };
@@ -27,6 +28,7 @@ export class Game {
     this.sfx = sfx;
     this.onLevelUp = null; // (choices, level) => void
     this.onGameOver = null; // (stats) => void
+    this.onShop = null; // () => void
     this.view = { w: 800, h: 600 };
     this.reset();
     this.state = "menu";
@@ -53,6 +55,13 @@ export class Game {
     this.spawnTimer = 0;
     this.cleared = false;
     this.intermission = 0;
+    this.betweenT = 0;
+    this.shopReady = false;
+    this.shopDone = false;
+    this.crystals = 0; // moneda 1: cristales recogidos
+    this.totalCrystals = 0;
+    this.bloodSpent = 0; // moneda 2: vida gastada en la tienda
+    this.shopLevels = {};
     this.kills = 0;
     this.score = 0;
     this.level = 1;
@@ -73,7 +82,15 @@ export class Game {
   }
 
   get stats() {
-    return { wave: this.wave, level: this.level, kills: this.kills, score: Math.floor(this.score), time: this.time };
+    return {
+      wave: this.wave,
+      level: this.level,
+      kills: this.kills,
+      score: Math.floor(this.score),
+      time: this.time,
+      crystals: this.totalCrystals,
+      blood: Math.round(this.bloodSpent),
+    };
   }
 
   // ------------------------------------------------------------------ bucle
@@ -85,7 +102,7 @@ export class Game {
       this.cam.y += 11 * dt;
       return;
     }
-    if (this.state === "levelup" || this.state === "over") {
+    if (this.state === "levelup" || this.state === "shop" || this.state === "over") {
       this._updateFx(dt * 0.15);
       return;
     }
@@ -107,15 +124,7 @@ export class Game {
     if (this.state === "playing") {
       p.target = this._findTarget();
       p.update(sdt, input.getMove());
-      if (input.isFiring()) {
-        if (p.fireCd <= 0) {
-          this._fire();
-          p.fireCd += p.fireInterval;
-          if (p.fireCd < 0) p.fireCd = 0;
-        }
-      } else if (p.fireCd < 0) {
-        p.fireCd = 0;
-      }
+      this._updateWeapon(sdt, input.isFiring());
       this._updateWaves(sdt);
     }
 
@@ -125,7 +134,10 @@ export class Game {
     this._updateFx(sdt);
     this._updateCamera(dt);
 
-    if (this.state === "playing" && this.pendingLevels > 0) this._triggerLevelUp();
+    if (this.state === "playing") {
+      if (this.pendingLevels > 0) this._triggerLevelUp();
+      else if (this.shopReady) this._openShop();
+    }
   }
 
   // --------------------------------------------------------------- oleadas
@@ -136,6 +148,8 @@ export class Game {
     this.bigToSpawn = this.waveCfg.extraBrutes;
     this.spawnTimer = 1.0;
     this.cleared = false;
+    this.shopReady = false;
+    this.shopDone = false;
     const sub = this.bigToSpawn ? "¡Se acercan brutos gigantes!" : n === 1 ? "Sobrevive" : "";
     this._banner(`OLEADA ${n}`, sub, 2.6);
     this.sfx.waveStart();
@@ -156,17 +170,106 @@ export class Game {
     } else if (this.zombies.length === 0) {
       if (!this.cleared) {
         this.cleared = true;
-        this.intermission = 3;
+        this.betweenT = 0;
         const bonus = this.wave * 100;
+        const crystalBonus = 5 + this.wave * 2;
         this.score += bonus;
-        this._banner(`OLEADA ${this.wave} SUPERADA`, `+${bonus} puntos`, 2.4);
+        this.crystals += crystalBonus;
+        this.totalCrystals += crystalBonus;
+        this._banner(`OLEADA ${this.wave} SUPERADA`, `+${bonus} puntos · +${crystalBonus} cristales`, 2.4);
         // Aspirar toda la XP que quede en el suelo
         for (const o of this.orbs) o.magnet = true;
+      } else if (!this.shopDone) {
+        // Esperar a que lleguen los cristales y abrir la tiendita
+        this.betweenT += dt;
+        if (this.betweenT > 1.4 && (this.orbs.length === 0 || this.betweenT > 4)) this.shopReady = true;
       } else {
         this.intermission -= dt;
         if (this.intermission <= 0) this.startWave(this.wave + 1);
       }
     }
+  }
+
+  // ----------------------------------------------------------------- arma
+  _updateWeapon(dt, firing) {
+    const p = this.player;
+    if (p.reloadT > 0) {
+      p.reloadT -= dt;
+      if (p.reloadT <= 0) {
+        p.reloadT = 0;
+        p.ammo = p.magSize;
+        this.sfx.reloadDone();
+      }
+    }
+    if (firing) {
+      p.idleT = 0;
+      if (p.fireCd <= 0 && p.reloadT <= 0 && p.ammo > 0) {
+        this._fire();
+        p.ammo--;
+        p.fireCd += p.fireInterval;
+        if (p.fireCd < 0) p.fireCd = 0;
+        if (p.ammo <= 0) this._startReload();
+      }
+    } else {
+      if (p.fireCd < 0) p.fireCd = 0;
+      p.idleT += dt;
+      // Recarga táctica automática al dejar de disparar
+      if (p.idleT > PLAYER.autoReloadIdle && p.ammo < p.magSize && p.reloadT <= 0) this._startReload();
+    }
+  }
+
+  _startReload() {
+    const p = this.player;
+    if (p.reloadT > 0) return;
+    p.reloadT = p.reloadTime;
+    this.sfx.reload();
+  }
+
+  // --------------------------------------------------------------- tienda
+  _openShop() {
+    this.shopReady = false;
+    this.state = "shop";
+    this.player.reloadT = 0;
+    this.player.ammo = this.player.magSize;
+    if (this.onShop) this.onShop();
+  }
+
+  closeShop() {
+    if (this.state !== "shop") return;
+    this.shopDone = true;
+    this.intermission = 1.2;
+    this.state = "playing";
+    this.player.invuln = Math.max(this.player.invuln, 1.0);
+  }
+
+  /** Intenta comprar un objeto de la tienda. Devuelve true si se compró. */
+  buy(item) {
+    const st = itemState(this, item);
+    if (!st.canBuy) {
+      this.sfx.fail();
+      return false;
+    }
+    const p = this.player;
+    if (item.currency === "crystal") {
+      this.crystals -= st.cost;
+      this.sfx.buy();
+    } else {
+      p.hp -= st.cost;
+      this.bloodSpent += st.cost;
+      this.hurtFlash = 0.7;
+      this.addTrauma(0.25);
+      this.sfx.bloodBuy();
+      for (let i = 0; i < 18; i++) {
+        const a = Math.random() * TAU;
+        const s = rand(60, 220);
+        this._particle(p.x, p.y, Math.cos(a) * s, Math.sin(a) * s, rand(0.3, 0.6), rand(2, 4), "#b3171c");
+      }
+      this.decals.push(new Decal(p.x, p.y, 16, "#5a0f0c"));
+    }
+    item.apply(p, this);
+    this.shopLevels[item.id] = st.level + 1;
+    p.ammo = p.magSize; // en la tienda el cargador siempre está lleno
+    return true;
   }
 
   _edgePoint() {
@@ -471,6 +574,8 @@ export class Game {
       if (p.alive && d < p.r + o.r + 4) {
         o.dead = true;
         this._addXp(o.value);
+        this.crystals += o.value;
+        this.totalCrystals += o.value;
         this.pickupStreak++;
         this.streakTimer = 0.8;
         this.sfx.pickup(this.pickupStreak);

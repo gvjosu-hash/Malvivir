@@ -67,7 +67,10 @@ export class Renderer {
       this._drawRange(game);
       this._drawOrbs(game.orbs, game.clock, view);
       for (const z of game.zombies) if (this._visible(z, view, 60)) this._drawZombie(z);
-      if (game.player.alive) this._drawPlayer(game.player, game.clock);
+      if (game.player.alive) {
+        this._drawPlayer(game.player, game.clock);
+        this._drawAmmo(game.player);
+      }
       this._drawBullets(game.bullets);
       this._drawParticles(game.particles, view);
       this._drawTarget(game);
@@ -518,6 +521,34 @@ export class Renderer {
       ctx.globalCompositeOperation = "source-over";
     }
     ctx.restore();
+  }
+
+  /** Anillo de recarga y pips de munición bajo el jugador. */
+  _drawAmmo(p) {
+    const ctx = this.ctx;
+    if (p.reloadT > 0) {
+      const k = 1 - p.reloadT / p.reloadTime;
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "rgba(0,0,0,0.5)";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 26, 0, TAU);
+      ctx.stroke();
+      ctx.strokeStyle = "#ffcf8a";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 26, -Math.PI / 2, -Math.PI / 2 + k * TAU);
+      ctx.stroke();
+      ctx.lineCap = "butt";
+      return;
+    }
+    // Barra de munición
+    const w = 34, h = 4;
+    const frac = p.ammo / p.magSize;
+    ctx.fillStyle = "rgba(0,0,0,0.55)";
+    ctx.fillRect(p.x - w / 2 - 1, p.y + 24, w + 2, h + 2);
+    ctx.fillStyle = frac <= 0.2 ? "#ff5a4a" : "#ffcf8a";
+    ctx.fillRect(p.x - w / 2, p.y + 25, w * frac, h);
   }
 
   _drawBullets(bullets) {
