@@ -45,9 +45,9 @@ function shade(c, f) {
 }
 
 export const PAL = {
-  ground: ["#eadccb", "#e7d8c6", "#ecdfcf", "#e8dac8"],
-  walk: "#d8cdbb",
-  walkInset: "#cfc3af",
+  ground: ["#f0dfc9", "#ecdac3", "#f2e3cf", "#eedcc6"],
+  walk: "#dccdb6",
+  walkInset: "#d2c2aa",
   stone: ["#f6f6f0", "#8f9c98"],
   rock: ["#ffd6bd", "#c25f4f"],
   sphere: ["#b9f5ec", "#2e9f97"],
@@ -137,6 +137,7 @@ function humanPalette(skin, top, pants, hair, eye) {
   return {
     skinL: shade(skin, 0.08), skinD: shade(skin, -0.16),
     topL: shade(top, 0.1), topD: shade(top, -0.18), topM: shade(top, -0.06),
+    topHi: shade(top, 0.26), topDD: shade(top, -0.3),
     pantsL: pants, pantsD: shade(pants, -0.22),
     hairL: hair, hairD: shade(hair, -0.25),
     eye, foot: shade(pants, -0.45),
@@ -164,6 +165,8 @@ export class Renderer {
     this.input = input;
     this.props = [];
     this.sortList = [];
+    this._buildGrain();
+    this._buildCloud();
     this.resize();
   }
 
@@ -187,12 +190,111 @@ export class Renderer {
     c.height = Math.max(1, Math.round(this.H / 2));
     const g = c.getContext("2d");
     const r = Math.hypot(c.width, c.height) / 2;
-    const grad = g.createRadialGradient(c.width / 2, c.height / 2, r * 0.45, c.width / 2, c.height / 2, r);
+    // Luz cálida desde arriba a la izquierda
+    const sun = g.createRadialGradient(0, 0, 0, 0, 0, r * 1.5);
+    sun.addColorStop(0, "rgba(255,236,200,0.30)");
+    sun.addColorStop(0.5, "rgba(255,236,200,0.08)");
+    sun.addColorStop(1, "rgba(255,236,200,0)");
+    g.fillStyle = sun;
+    g.fillRect(0, 0, c.width, c.height);
+    // Sombra fría hacia abajo a la derecha
+    const cool = g.createRadialGradient(c.width, c.height, 0, c.width, c.height, r * 0.9);
+    cool.addColorStop(0, "rgba(30,90,110,0.10)");
+    cool.addColorStop(1, "rgba(30,90,110,0)");
+    g.fillStyle = cool;
+    g.fillRect(0, 0, c.width, c.height);
+    const grad = g.createRadialGradient(c.width / 2, c.height / 2, r * 0.5, c.width / 2, c.height / 2, r);
     grad.addColorStop(0, "rgba(30,60,70,0)");
-    grad.addColorStop(1, "rgba(30,60,70,0.32)");
+    grad.addColorStop(1, "rgba(40,60,70,0.2)");
     g.fillStyle = grad;
     g.fillRect(0, 0, c.width, c.height);
     this.vignette = c;
+  }
+
+  /** Textura de grano para el suelo (rompe lo plano de las superficies). */
+  _buildGrain() {
+    const c = document.createElement("canvas");
+    c.width = c.height = 256;
+    const g = c.getContext("2d");
+    for (let i = 0; i < 26; i++) {
+      const x = Math.random() * 256, y = Math.random() * 256, r = 20 + Math.random() * 50;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      const dark = Math.random() < 0.5;
+      gr.addColorStop(0, dark ? "rgba(150,110,80,0.05)" : "rgba(255,255,255,0.1)");
+      gr.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = gr;
+      // repetir en los bordes para que el patrón encaje sin costuras
+      for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {
+        g.save();
+        g.translate(ox, oy);
+        g.fillRect(x - r, y - r, r * 2, r * 2);
+        g.restore();
+      }
+    }
+    for (let i = 0; i < 2600; i++) {
+      const light = Math.random() < 0.45;
+      g.fillStyle = light ? `rgba(255,255,255,${0.14 + Math.random() * 0.2})` : `rgba(150,110,80,${0.04 + Math.random() * 0.07})`;
+      const s = Math.random() < 0.85 ? 1 : 2;
+      g.fillRect(Math.random() * 256, Math.random() * 256, s, s);
+    }
+    this.grain = this.ctx.createPattern(c, "repeat");
+  }
+
+  /** Sprite de sombra de nube (manchas suaves superpuestas). */
+  _buildCloud() {
+    const c = document.createElement("canvas");
+    c.width = c.height = 256;
+    const g = c.getContext("2d");
+    const blobs = [[128, 128, 90], [80, 140, 60], [176, 120, 70], [130, 90, 60], [110, 170, 55], [170, 160, 50]];
+    for (const [x, y, r] of blobs) {
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, "rgba(40,100,120,0.5)");
+      gr.addColorStop(0.6, "rgba(40,100,120,0.25)");
+      gr.addColorStop(1, "rgba(40,100,120,0)");
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 256, 256);
+    }
+    this.cloud = c;
+  }
+
+  /** Sombras de nubes que cruzan el escenario con el viento. */
+  _drawClouds(v, t) {
+    const ctx = this.ctx;
+    const C = 950, sx = t * 24, sy = t * 9;
+    const cx0 = Math.floor((v.x0 - sx - 700) / C), cx1 = Math.floor((v.x1 - sx + 700) / C);
+    const cy0 = Math.floor((v.y0 - sy - 700) / C), cy1 = Math.floor((v.y1 - sy + 700) / C);
+    ctx.globalAlpha = 0.07;
+    for (let j = cy0; j <= cy1; j++) {
+      for (let i = cx0; i <= cx1; i++) {
+        if (hash2(i, j, 501) > 0.55) continue;
+        const size = 650 + hash2(i, j, 502) * 500;
+        const x = i * C + C / 2 + (hash2(i, j, 503) - 0.5) * 400 + sx;
+        const y = j * C + C / 2 + (hash2(i, j, 504) - 0.5) * 400 + sy;
+        ctx.drawImage(this.cloud, x - size / 2, y - size * 0.35, size, size * 0.7);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /** Motas de polvo flotando en el aire. */
+  _drawMotes(v, t) {
+    const ctx = this.ctx;
+    const w = v.x1 - v.x0, h = v.y1 - v.y0;
+    for (let i = 0; i < 34; i++) {
+      const spd = 6 + hash2(i, 1, 600) * 14;
+      const x = v.x0 + this._mod(hash2(i, 2, 600) * w + t * spd + Math.sin(t * 0.8 + i) * 12, w);
+      const y = v.y0 + this._mod(hash2(i, 3, 600) * h - t * spd * 0.5, h);
+      const a = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(t * 2 + i * 1.7));
+      const s = 1.5 + hash2(i, 4, 600) * 2.2;
+      ctx.fillStyle = `rgba(255,252,240,${a.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.moveTo(x, y - s);
+      ctx.lineTo(x + s * 0.7, y);
+      ctx.lineTo(x, y + s);
+      ctx.lineTo(x - s * 0.7, y);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
 
   // ===================================================================
@@ -214,7 +316,10 @@ export class Renderer {
     ctx.lineJoin = "round";
 
     // ---- Capa de suelo
+    this.clock = game.clock;
     this._drawGround(view, game.clock);
+    ctx.fillStyle = this.grain;
+    ctx.fillRect(view.x0 - 20, view.y0 - 20, vw + 40, vh + 80);
     const props = this.props;
     props.length = 0;
     game.world.inRect(view.x0, view.y0, view.x1, view.y1, props);
@@ -228,6 +333,7 @@ export class Renderer {
       this._drawOrbs(game.orbs, view);
       for (const z of game.zombies) if (this._visible(z, view, 80)) this._drawShadow(z.x, z.y, z.r * 1.15);
       if (game.player.alive) this._drawShadow(game.player.x, game.player.y, game.player.r * 1.2);
+      for (const c of game.corpses) if (this._visible(c, view, 80)) this._drawShadow(c.x + c.dir * c.r * 1.2 * Math.min(1, c.t * 3), c.y, c.r * 1.3, this._corpseAlpha(c));
     }
 
     // ---- Objetos con volumen, ordenados por profundidad
@@ -237,13 +343,16 @@ export class Renderer {
     if (playing) {
       for (const z of game.zombies) if (this._visible(z, view, 120)) list.push({ k: z.y, t: 1, o: z });
       if (game.player.alive) list.push({ k: game.player.y, t: 2, o: game.player });
+      for (const c of game.corpses) if (this._visible(c, view, 120)) list.push({ k: c.y - 2, t: 3, o: c });
     }
     list.sort((a, b) => a.k - b.k);
     for (const it of list) {
       if (it.t === 0) this._drawProp(it.o);
       else if (it.t === 1) this._drawZombie(it.o, game.clock);
-      else this._drawPlayer(it.o, game.clock);
+      else if (it.t === 2) this._drawPlayer(it.o, game.clock);
+      else this._drawCorpse(it.o);
     }
+    this._drawClouds(view, game.clock);
 
     if (playing) {
       if (game.player.alive) this._drawAmmo(game.player);
@@ -252,6 +361,7 @@ export class Renderer {
       this._drawTarget(game);
       this._drawTexts(game.texts);
     }
+    this._drawMotes(view, game.clock);
     ctx.restore();
 
     // ---- Pantalla
@@ -349,7 +459,7 @@ export class Renderer {
         ctx.beginPath();
         ctx.moveTo(px + ox - 2.5, py);
         ctx.lineTo(px + ox + 2.5, py);
-        ctx.lineTo(px + ox + (i - 2) * 1.2, py - hgt);
+        ctx.lineTo(px + ox + (i - 2) * 1.2 + Math.sin(this.clock * 2.2 + px * 0.05 + i) * 2.2, py - hgt);
         ctx.closePath();
         ctx.fill();
       }
@@ -475,6 +585,20 @@ export class Renderer {
     ctx.strokeStyle = "rgba(255,255,255,0.9)";
     ctx.lineWidth = 3;
     ctx.stroke(g.water);
+    // Ondas que se expanden
+    ctx.save();
+    ctx.clip(g.water);
+    for (let k = 0; k < 2; k++) {
+      const ph = (t * 0.35 + k * 0.5 + (o.seed % 100) / 100) % 1;
+      const rx = o.x + Math.cos(o.seed + k * 2) * o.size * 0.3;
+      const ry = o.y + Math.sin(o.seed + k * 2) * o.size * 0.2;
+      ctx.strokeStyle = `rgba(255,255,255,${(0.5 * (1 - ph)).toFixed(2)})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(rx, ry, 6 + ph * 40, (6 + ph * 40) * 0.55, 0, 0, TAU);
+      ctx.stroke();
+    }
+    ctx.restore();
     ctx.fillStyle = "rgba(255,255,255,0.85)";
     for (const [x, y, r] of g.spray) ctx.fillRect(x, y, r, r);
   }
@@ -526,6 +650,12 @@ export class Renderer {
 
   _drawPropShadow(o) {
     const ctx = this.ctx;
+    // Oclusión en la base
+    ctx.fillStyle = "rgba(40,55,70,0.16)";
+    ctx.beginPath();
+    if (o.type === "block") ctx.ellipse(o.x, o.y + o.d * 0.35, o.w * 0.62, o.d * 0.35, 0, 0, TAU);
+    else ctx.ellipse(o.x + 2, o.y + 2, (o.type === "pillar" ? 28 : o.size) * 1.05, (o.type === "pillar" ? 20 : o.size * 0.62), 0, 0, TAU);
+    ctx.fill();
     ctx.fillStyle = PAL.shadow;
     if (o.type === "block") {
       const x0 = o.x - o.w / 2, x1 = o.x + o.w / 2, y0 = o.y - o.d / 2, y1 = o.y + o.d / 2;
@@ -589,12 +719,46 @@ export class Renderer {
   }
 
   // ---------------------------------------------------------- personajes
-  _drawShadow(x, y, r) {
+  _drawShadow(x, y, r, alpha = 1) {
     const ctx = this.ctx;
-    ctx.fillStyle = "rgba(45,70,85,0.22)";
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "rgba(45,70,85,0.16)";
     ctx.beginPath();
-    ctx.ellipse(x + 3, y + 1, r * 1.05, r * 0.45, 0, 0, TAU);
+    ctx.ellipse(x + 5, y + 2, r * 1.3, r * 0.55, 0, 0, TAU);
     ctx.fill();
+    ctx.fillStyle = "rgba(35,50,65,0.28)";
+    ctx.beginPath();
+    ctx.ellipse(x + 1, y, r * 0.75, r * 0.3, 0, 0, TAU);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  _corpseAlpha(c) {
+    return c.keep ? 1 : c.t > 1.1 ? Math.max(0, 1 - (c.t - 1.1) / 0.6) : 1;
+  }
+
+  /** Cuerpo cayendo al suelo y desvaneciéndose. */
+  _drawCorpse(c) {
+    const ctx = this.ctx;
+    const k = Math.min(1, c.t / 0.32);
+    const fall = 1 - (1 - k) * (1 - k) * (1 - k); // aceleración hacia el suelo
+    const land = c.t > 0.32 && c.t < 0.5 ? Math.sin(((c.t - 0.32) / 0.18) * Math.PI) * 0.08 : 0;
+    ctx.globalAlpha = this._corpseAlpha(c);
+    const player = c.kind === "player";
+    this._drawHumanoid(c.x, c.y, player ? PLAYER_S : c.r / ZS, {
+      pal: player ? PLAYER_PAL : zombiePal(c),
+      face: c.face,
+      phase: 0,
+      moving: false,
+      mode: player ? "gun" : "reach",
+      aim: c.face,
+      wide: c.type === "brute" ? 1.35 : c.type === "runner" ? 0.85 : 1,
+      hunch: c.type === "brute" ? 4 : 0,
+      fall: fall * 0.92,
+      fallDir: c.dir,
+      sq: land,
+    });
+    ctx.globalAlpha = 1;
   }
 
   /**
@@ -611,6 +775,11 @@ export class Renderer {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(s, s);
+    // Animación: caída, rebote al andar, inclinación y aplastamiento (pivote en los pies)
+    if (o.fall) ctx.rotate(o.fallDir * o.fall * Math.PI * 0.5);
+    if (o.bob) ctx.translate(0, -o.bob);
+    if (o.lean) ctx.transform(1, 0, -o.lean, 1, 0, 0);
+    if (o.sq) ctx.scale(1 + o.sq, 1 - o.sq);
 
     // Piernas
     const sw = o.moving ? Math.sin(o.phase) : 0;
@@ -619,27 +788,27 @@ export class Renderer {
       const fxo = k * 2.2;
       ctx.fillStyle = col;
       ctx.beginPath();
-      ctx.moveTo(lx - 2.8, -16);
-      ctx.lineTo(lx + 2.8, -16);
-      ctx.lineTo(lx + fxo + 2.4, -lift);
-      ctx.lineTo(lx + fxo - 2.4, -lift);
+      ctx.moveTo(lx - 3.4, -16);
+      ctx.lineTo(lx + 3.4, -16);
+      ctx.lineTo(lx + fxo + 2.9, -lift);
+      ctx.lineTo(lx + fxo - 2.9, -lift);
       ctx.closePath();
       ctx.fill();
       ctx.fillStyle = C.foot;
-      ctx.fillRect(lx + fxo - 2.8 + fx * 0.8, -lift - 2, 5.6, 2.6);
+      ctx.fillRect(lx + fxo - 3.3 + fx * 1, -lift - 2.4, 6.6, 3);
     };
     leg(-3.4 * w, sw, C.pantsL);
     leg(3.4 * w, -sw, C.pantsD);
 
     const shY = -31 + hunch;
     const headX = fx * 1.4 + hunch * 0.35 * fx;
-    const headY = -38 + hunch * 1.4;
+    const headY = -38.5 + hunch * 1.4 + (o.headBob || 0);
 
     const arms = () => (o.mode === "gun" ? this._gunArms(C, o, shY) : this._reachArms(C, o, shY, w));
     if (back) arms();
 
     // Torso (mitad iluminada / mitad en sombra)
-    const hw = 6.2 * w, sw2 = 8.4 * w;
+    const hw = 7.2 * w, sw2 = 9.6 * w;
     ctx.fillStyle = C.topL;
     ctx.beginPath();
     ctx.moveTo(0, -15);
@@ -663,6 +832,29 @@ export class Renderer {
     ctx.lineTo(fx * 2, -21);
     ctx.closePath();
     ctx.fill();
+    // Faceta de pecho iluminada y hombro en sombra
+    ctx.fillStyle = C.topHi;
+    ctx.beginPath();
+    ctx.moveTo(-sw2 + 1, shY + 0.5);
+    ctx.lineTo(fx * 2 - 1, shY - 0.5);
+    ctx.lineTo(-hw * 0.4 + fx, -22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = C.topDD;
+    ctx.beginPath();
+    ctx.moveTo(sw2, shY);
+    ctx.lineTo(hw, -15);
+    ctx.lineTo(hw * 0.55, -15);
+    ctx.lineTo(sw2 * 0.7, shY + 2);
+    ctx.closePath();
+    ctx.fill();
+    // Borde iluminado (luz desde la izquierda)
+    ctx.strokeStyle = "rgba(255,250,235,0.55)";
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(-hw, -15.5);
+    ctx.lineTo(-sw2, shY);
+    ctx.stroke();
     if (o.backpack && back) {
       ctx.fillStyle = "#e2745a";
       ctx.fillRect(-5, shY + 2, 10, 11);
@@ -671,7 +863,7 @@ export class Renderer {
     }
 
     // Cabeza octogonal facetada
-    const R = 6.6;
+    const R = 7.6;
     const oct = (i) => [headX + Math.cos((i / 8) * TAU + TAU / 16) * R, headY + Math.sin((i / 8) * TAU + TAU / 16) * R];
     const half = (from, to, col) => {
       ctx.fillStyle = col;
@@ -702,8 +894,8 @@ export class Renderer {
       // Ojos
       ctx.fillStyle = C.eye;
       const ex = headX + fx * 2.4;
-      ctx.fillRect(ex - 3.2, headY + 0.2, 1.9, 1.9);
-      ctx.fillRect(ex + 1.3, headY + 0.2, 1.9, 1.9);
+      ctx.fillRect(ex - 3.6, headY + 0.4, 2.2, 2.2);
+      ctx.fillRect(ex + 1.4, headY + 0.4, 2.2, 2.2);
     }
 
     if (!back) arms();
@@ -731,7 +923,7 @@ export class Renderer {
     ctx.stroke();
     // Brazos
     ctx.strokeStyle = C.topD;
-    ctx.lineWidth = 3.4;
+    ctx.lineWidth = 4.2;
     ctx.beginPath();
     ctx.moveTo(-6.5, shY + 2);
     ctx.lineTo(gx + ax * 2, gy + 1);
@@ -753,9 +945,9 @@ export class Renderer {
     const px = -ay, py = ax;
     const reach = 13;
     ctx.lineCap = "round";
-    ctx.lineWidth = 3.8;
+    ctx.lineWidth = 4.6;
     for (const side of [-1, 1]) {
-      const sx = side * 7 * w, sy = shY + 2;
+      const sx = side * 8 * w, sy = shY + 2;
       const swing = Math.sin(o.phase + (side > 0 ? 0 : Math.PI)) * (o.swing || 1.5);
       const hx = sx + ax * reach + px * swing, hy = sy + ay * reach * 0.6 + 4 + py * swing;
       ctx.strokeStyle = side < 0 ? C.skinL : C.skinD;
@@ -780,6 +972,23 @@ export class Renderer {
       hunch: z.type === "brute" ? 4 : z.type === "walker" ? 2 : 1,
       swing: z.type === "runner" ? 3 : 1.5,
     };
+    // Rebote, tambaleo e inclinación según tipo; retroceso y "pop" al recibir un disparo
+    const fx = Math.cos(z.angle);
+    const step = Math.abs(Math.sin(z.phase));
+    if (z.type === "runner") {
+      opts.bob = step * 2.4;
+      opts.lean = fx * 0.28;
+    } else if (z.type === "brute") {
+      opts.bob = step * 1.2;
+      opts.lean = fx * 0.08 + Math.sin(z.phase * 0.5) * 0.05;
+      opts.sq = -step * 0.035 + 0.02;
+    } else {
+      opts.bob = step * 1.4;
+      opts.lean = fx * 0.1 + Math.sin(z.phase * 0.6) * 0.12;
+      opts.headBob = Math.sin(z.phase * 1.2) * 0.8;
+    }
+    opts.lean -= clamp((z.kx || 0) / 500, -0.35, 0.35);
+    if (z.flash > 0) opts.sq = (opts.sq || 0) + 0.1 * (z.flash / 0.08);
     if (z.big) {
       ctx.strokeStyle = `rgba(230,80,70,${0.55 + Math.sin(t * 6) * 0.2})`;
       ctx.lineWidth = 3;
@@ -815,6 +1024,10 @@ export class Renderer {
       mode: "gun",
       aim: p.aim,
       backpack: true,
+      bob: moving ? Math.abs(Math.sin(p.walkPhase)) * 1.8 : 0,
+      headBob: moving ? Math.sin(p.walkPhase * 2) * 0.4 : Math.sin(t * 2.4) * 0.3,
+      lean: clamp(p.vx / p.speed, -1, 1) * 0.14,
+      sq: (moving ? 0 : Math.sin(t * 2.4) * 0.012) + p.recoil * 0.008,
     });
     if (p.muzzle > 0 && this._tip) {
       const tx = p.x + rx + this._tip[0] * PLAYER_S, ty = p.y + ry + this._tip[1] * PLAYER_S;
@@ -949,7 +1162,12 @@ export class Renderer {
       if (!this._visible(pt, v, 20)) continue;
       const k = pt.life / pt.maxLife;
       const s = pt.shrink ? pt.size * k : pt.size;
-      const y = pt.y - 14;
+      const y = pt.y - pt.z;
+      if (pt.gravity && pt.z > 2) {
+        ctx.globalAlpha = 0.18 * k;
+        ctx.fillStyle = "#2d4655";
+        ctx.fillRect(pt.x - s * 0.4, pt.y - s * 0.2, s * 0.8, s * 0.4);
+      }
       if (pt.glow) {
         ctx.globalCompositeOperation = "lighter";
         ctx.globalAlpha = k;

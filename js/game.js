@@ -44,6 +44,8 @@ export class Game {
     this.particles = [];
     this.texts = [];
     this.decals = [];
+    this.corpses = []; // zombis cayendo al morir
+    this.hitStop = 0;
     this.cam = { x: 0, y: 0 };
     this.trauma = 0;
     this.shakeX = 0;
@@ -106,6 +108,13 @@ export class Game {
     }
     if (this.state === "levelup" || this.state === "shop" || this.state === "over") {
       this._updateFx(dt * 0.15);
+      return;
+    }
+
+    if (this.hitStop > 0) {
+      // Congelar un instante para dar contundencia a los golpes grandes
+      this.hitStop -= dt;
+      this._updateFx(dt * 0.05);
       return;
     }
 
@@ -390,6 +399,12 @@ export class Game {
   _killZombie(z, nx = 0, ny = 0) {
     if (z.dead) return;
     z.dead = true;
+    this.corpses.push({
+      kind: "zombie", type: z.type, def: z.def, x: z.x, y: z.y, r: z.r, face: z.angle,
+      dir: nx >= 0 ? 1 : -1, vx: nx * 90, vy: ny * 60, t: 0, big: z.big,
+    });
+    if (this.corpses.length > 40) this.corpses.shift();
+    if (z.type === "brute") this.hitStop = 0.06;
     this.kills++;
     this.score += z.score * (1 + (this.wave - 1) * 0.1);
 
@@ -409,7 +424,7 @@ export class Game {
       const colors = ["#c8304a", "#ef6a6a", "#4fa07e", z.def.skin];
       this._particle(z.x, z.y, Math.cos(a) * s + nx * bias, Math.sin(a) * s + ny * bias, rand(0.3, 0.8), rand(2.5, big ? 7 : 5), colors[i % 4], { drag: 5 });
     }
-    this._particle(z.x, z.y, 0, 0, 0.18, z.r * 2.2, "#ff9a5a", { glow: true, shrink: false });
+    this._particle(z.x, z.y, 0, 0, 0.12, z.r * 1.2, "#ffb07a", { glow: true, shrink: true });
     this.decals.push(new Decal(z.x + nx * 8, z.y + ny * 8, z.r * 1.4, Math.random() < 0.5 ? "#c23a50" : "#4f9f80"));
     if (this.decals.length > LIMITS.decals) this.decals.shift();
 
@@ -441,6 +456,7 @@ export class Game {
 
   _die() {
     const p = this.player;
+    this.corpses.push({ kind: "player", x: p.x, y: p.y, r: p.r, face: p.aim, dir: Math.cos(p.aim) >= 0 ? -1 : 1, vx: 0, vy: 0, t: 0, keep: true });
     p.hp = 0;
     p.alive = false;
     p.target = null;
@@ -613,6 +629,14 @@ export class Game {
   }
 
   _updateFx(dt) {
+    for (const c of this.corpses) {
+      c.t += dt;
+      const k = Math.max(0, 1 - c.t * 3);
+      c.x += c.vx * k * dt;
+      c.y += c.vy * k * dt;
+      if (!c.keep && c.t > 1.7) c.dead = true;
+    }
+    compact(this.corpses);
     for (const pt of this.particles) pt.update(dt);
     compact(this.particles);
     for (const t of this.texts) t.update(dt);

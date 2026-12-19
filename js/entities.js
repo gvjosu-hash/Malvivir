@@ -199,11 +199,26 @@ export class Particle {
     this.shrink = opts.shrink ?? true;
     this.rot = Math.random() * TAU;
     this.vr = rand(-12, 12);
+    // Altura sobre el suelo: las esquirlas saltan, caen y rebotan
+    this.gravity = opts.gravity ?? !this.glow;
+    this.z = opts.z ?? 14;
+    this.vz = this.gravity ? (opts.vz ?? rand(60, 260)) : 0;
     this.dead = false;
   }
 
   update(dt) {
     this.rot += this.vr * dt;
+    if (this.gravity) {
+      this.vz -= 760 * dt;
+      this.z += this.vz * dt;
+      if (this.z < 0) {
+        this.z = 0;
+        this.vz *= -0.32;
+        this.vx *= 0.55;
+        this.vy *= 0.55;
+        this.vr *= 0.5;
+      }
+    }
     this.x += this.vx * dt;
     this.y += this.vy * dt;
     const k = 1 - damp(this.drag, dt);
