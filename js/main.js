@@ -5,6 +5,7 @@ import { Renderer } from "./render.js";
 import { Sfx } from "./audio.js";
 import { formatTime } from "./utils.js";
 import { SHOP_ITEMS, CURRENCY_ICON, itemState } from "./shop.js";
+import { SODAS, canSVG } from "./sodas.js";
 
 const $ = (id) => document.getElementById(id);
 const BEST_KEY = "malvivir.best";
@@ -17,6 +18,8 @@ const sfx = new Sfx();
 const input = new Input(canvas, fireBtn);
 const renderer = new Renderer(canvas, input);
 const game = new Game(sfx);
+// Depuración: http://localhost:8000/?debug expone el juego en la consola (window.game)
+if (new URLSearchParams(location.search).has("debug")) Object.assign(window, { game, renderer });
 
 const screens = {
   start: $("screen-start"),
@@ -32,6 +35,7 @@ function showScreen(name) {
 function setPlayingUI(on) {
   $("hud").classList.toggle("hidden", !on);
   fireBtn.classList.toggle("hidden", !on);
+  $("sodas").classList.toggle("hidden", !on);
 }
 
 function getBest() {
@@ -43,9 +47,11 @@ function renderControlsHelp() {
   const el = $("controls-help");
   el.innerHTML = input.isTouch
     ? `<div><b>MOVER</b>Arrastra en la mitad izquierda de la pantalla</div>
-       <div><b>DISPARAR</b>Mantén el botón rojo. El arma apunta sola al zombi más cercano</div>`
+       <div><b>DISPARAR</b>Mantén el botón rojo. El arma apunta sola al zombi más cercano</div>
+       <div><b>REFRESCOS</b>Cómpralos en la tiendita al subir de nivel y tócalos para beber</div>`
     : `<div><b>MOVER</b><kbd>WASD</kbd> o <kbd>↑↓←→</kbd></div>
-       <div><b>DISPARAR</b>Mantén <kbd>Espacio</kbd> o <kbd>Clic</kbd>. Auto-apuntado al zombi más cercano</div>`;
+       <div><b>DISPARAR</b>Mantén <kbd>Espacio</kbd> o <kbd>Clic</kbd>. Auto-apuntado al zombi más cercano</div>
+       <div><b>REFRESCOS</b>Cómpralos en la tiendita al subir de nivel. Bébelos con <kbd>1</kbd>-<kbd>4</kbd></div>`;
   const best = getBest();
   $("best-start").textContent = best ? `Mejor puntuación: ${best}` : "";
 }
@@ -99,6 +105,7 @@ function onLevelUp(choices, level) {
     btn.addEventListener("click", () => pickUpgrade(i));
     cards.appendChild(btn);
   });
+  updateShopButton();
   showScreen("levelup");
   // Pequeño retardo para evitar elegir una carta sin querer mientras se dispara
   setTimeout(() => cards.classList.add("ready"), 450);
@@ -106,7 +113,7 @@ function onLevelUp(choices, level) {
 
 function pickUpgrade(i) {
   const u = currentChoices[i];
-  if (!u || game.state !== "levelup" || !$("cards").classList.contains("ready")) return;
+  if (!u || game.state !== "levelup" || shopOpen || !$("cards").classList.contains("ready")) return;
   sfx.click();
   showScreen(null);
   currentChoices = [];
@@ -117,27 +124,43 @@ function pickUpgrade(i) {
 $("wallet-crystal-ico").innerHTML = CURRENCY_ICON.crystal;
 $("wallet-blood-ico").innerHTML = CURRENCY_ICON.blood;
 
-function onShop() {
-  $("shop-sub").textContent = `Oleada ${game.wave} superada. Gasta lo que tengas… o lo que eres.`;
+// La tiendita se abre a mano desde la pantalla de subida de nivel (el juego sigue en pausa).
+let shopOpen = false;
+function updateShopButton() {
+  $("shop-open-wallet").textContent = `${game.crystals} cristales`;
+}
+
+function openShop() {
+  if (game.state !== "levelup" || shopOpen) return;
+  sfx.click();
+  shopOpen = true;
+  $("shop-sub").textContent = `Oleada ${game.wave}. Gasta lo que tengas… o lo que eres.`;
   renderShop();
   showScreen("shop");
   $("hud").classList.add("hidden");
   $("screen-shop").scrollTop = 0;
 }
+$("btn-open-shop").addEventListener("click", openShop);
+
+const LISTS = { crystal: "shop-crystal", blood: "shop-blood", soda: "shop-soda" };
+const listOf = (item) => (item.soda ? "soda" : item.currency);
 
 function renderShop() {
   const p = game.player;
   $("wallet-crystals").textContent = game.crystals;
   $("wallet-blood").textContent = `${Math.ceil(p.hp)} / ${Math.round(p.maxHp)}`;
-  for (const cur of ["crystal", "blood"]) {
-    const list = $(cur === "crystal" ? "shop-crystal" : "shop-blood");
+  for (const col in LISTS) {
+    const list = $(LISTS[col]);
     list.innerHTML = "";
-    for (const item of SHOP_ITEMS.filter((i) => i.currency === cur)) {
+    for (const item of SHOP_ITEMS.filter((i) => listOf(i) === col)) {
+      const cur = item.currency;
       const st = itemState(game, item);
       const btn = document.createElement("button");
-      btn.className = "item" + (st.canBuy ? "" : " off");
+      btn.className = "item" + (st.canBuy ? "" : " off") + (item.soda ? " soda" : "");
       btn.style.setProperty("--accent", item.color);
-      const lvl = item.max === Infinity ? "" : `<em>${st.level}/${item.max}</em>`;
+      const lvl = item.soda
+        ? `<em>${game.sodas[item.soda] || 0}/3</em>`
+        : item.max === Infinity ? "" : `<em>${st.level}/${item.max}</em>`;
       const desc = item.gain ? `Cambia ${st.cost} de vida por ${item.gain(game)} cristales.` : item.desc;
       const price = st.maxed
         ? `<span class="price max">MÁX</span>`
@@ -151,13 +174,14 @@ function renderShop() {
 }
 
 function buyItem(item) {
-  if (game.state !== "shop") return;
+  if (game.state !== "levelup" || !shopOpen) return;
   sfx.unlock();
   const ok = game.buy(item);
   renderShop();
   // Feedback visual sobre el objeto (re-renderizado) y la moneda
-  const list = $(item.currency === "crystal" ? "shop-crystal" : "shop-blood");
-  const idx = SHOP_ITEMS.filter((i) => i.currency === item.currency).indexOf(item);
+  const col = listOf(item);
+  const list = $(LISTS[col]);
+  const idx = SHOP_ITEMS.filter((i) => listOf(i) === col).indexOf(item);
   const el = list.children[idx];
   if (el) el.classList.add(ok ? "flash" : "deny");
   if (ok) {
@@ -172,11 +196,12 @@ function buyItem(item) {
 }
 
 function closeShop() {
-  if (game.state !== "shop") return;
+  if (!shopOpen) return;
   sfx.click();
-  showScreen(null);
+  shopOpen = false;
   $("hud").classList.remove("hidden");
-  game.closeShop();
+  updateShopButton();
+  showScreen("levelup");
 }
 $("btn-shop-continue").addEventListener("click", closeShop);
 
@@ -211,7 +236,59 @@ function onGameOver(stats) {
 
 game.onLevelUp = onLevelUp;
 game.onGameOver = onGameOver;
-game.onShop = onShop;
+
+// --------------------------------------------------------------- refrescos
+const sodaBtns = {};
+for (const [i, soda] of SODAS.entries()) {
+  const b = document.createElement("button");
+  b.className = "soda-btn hidden";
+  b.style.setProperty("--accent", soda.color);
+  b.setAttribute("aria-label", `Beber ${soda.name}`);
+  b.title = `${soda.name} (${i + 1}): ${soda.desc}`;
+  b.innerHTML = `${canSVG(soda.color, soda.label)}<b class="count">0</b><span class="key">${i + 1}</span>`;
+  // pointerdown: responde al instante sin interferir con el joystick ni el disparo
+  b.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    drinkSoda(soda.id);
+  });
+  b.addEventListener("click", (e) => e.preventDefault());
+  $("sodas").appendChild(b);
+  sodaBtns[soda.id] = b;
+}
+
+function drinkSoda(id) {
+  sfx.unlock();
+  if (game.useSoda(id)) {
+    const b = sodaBtns[id];
+    b.classList.remove("pop");
+    void b.offsetWidth;
+    b.classList.add("pop");
+  }
+}
+
+function updateSodas() {
+  for (const soda of SODAS) {
+    const b = sodaBtns[soda.id];
+    const n = game.sodas[soda.id] || 0;
+    const t = game.buffs[soda.id] || 0;
+    const visible = n > 0 || t > 0;
+    const key = `soda-${soda.id}`;
+    const state = `${visible}|${n}|${t > 0}`;
+    if (hudCache[key] !== state) {
+      hudCache[key] = state;
+      b.classList.toggle("hidden", !visible);
+      b.classList.toggle("active", t > 0);
+      b.classList.toggle("empty", n === 0);
+      b.querySelector(".count").textContent = n;
+    }
+    const left = t > 0 ? (t / soda.duration).toFixed(3) : "0";
+    if (hudCache[key + "t"] !== left) {
+      hudCache[key + "t"] = left;
+      b.style.setProperty("--left", left);
+    }
+  }
+}
 
 // -------------------------------------------------------------------- HUD
 let hudCache = {};
@@ -239,6 +316,7 @@ function updateHud() {
   setText("hud-kills", String(game.kills));
   setText("hud-score", String(Math.floor(game.score)));
   setText("hud-crystals", String(game.crystals));
+  updateSodas();
 
   // Munición y recarga en el botón de disparo
   const reloading = p.reloadT > 0;
@@ -284,12 +362,15 @@ window.addEventListener("keydown", (e) => {
     sfx.setMuted(!sfx.muted);
     syncMute();
   }
-  if (game.state === "levelup") {
-    const n = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code];
-    if (n !== undefined) pickUpgrade(n);
+  const n = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Numpad1: 0, Numpad2: 1, Numpad3: 2, Numpad4: 3 }[e.code];
+  if (game.state === "levelup" && !shopOpen) {
+    if (n !== undefined && n < 3) pickUpgrade(n);
+    if (e.code === "KeyT" || e.code === "KeyB") openShop();
+  } else if (game.state === "playing" && n !== undefined && !e.repeat) {
+    drinkSoda(SODAS[n].id);
   }
   if (e.code === "Enter" && (game.state === "menu" || game.state === "over")) play();
-  if (e.code === "Enter" && game.state === "shop") closeShop();
+  if ((e.code === "Enter" || e.code === "Escape") && shopOpen) closeShop();
 });
 
 // ------------------------------------------------------------------- bucle
@@ -311,6 +392,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+document.body.classList.toggle("touch", input.isTouch);
 renderControlsHelp();
 showScreen("start");
 requestAnimationFrame(frame);

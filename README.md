@@ -1,6 +1,6 @@
 # MALVIVIR
 
-RPG de acción y supervivencia zombi 2D con vista aérea (3/4), para navegador, con estilo visual low-poly en tonos pastel. Se juega con **solo 2 controles**: moverse y disparar (el arma apunta sola).
+RPG de acción y supervivencia zombi 2D con vista aérea, para navegador. El estilo visual imita los dibujos animados de los años 30 ("rubber hose": extremidades de manguera, guantes blancos, ojos de tarta, contorno de tinta y grano de película), pero a todo color y en pleno apocalipsis. Todos los personajes son originales. Se juega con **solo 2 controles**: moverse y disparar (el arma apunta sola), más unos botones pequeños de refrescos que solo aparecen si llevas alguno.
 
 ## Cómo ejecutarlo
 
@@ -25,28 +25,44 @@ Para probarlo en el móvil, conecta el teléfono a la misma red Wi-Fi y abre `ht
 | Mover | Joystick flotante (arrastra en la mitad izquierda) | `WASD` / flechas |
 | Disparar | Mantén el botón rojo (abajo a la derecha) | Mantén `Espacio` o clic |
 | Elegir mejora | Toca una carta | Clic o teclas `1` `2` `3` |
-| Tiendita | Toca un objeto para comprarlo | Clic; `Enter` = siguiente oleada |
+| Tiendita | Botón «Tiendita del fin del mundo» al subir de nivel | Clic o tecla `T`; `Enter`/`Esc` = volver |
+| Beber refresco | Toca la lata (sobre el botón de disparo) | Teclas `1` `2` `3` `4` |
 | Silenciar | Botón de altavoz | Botón o tecla `M` |
 
 ## Arma y recarga
 
 El arma tiene cargador (14 balas al empezar). Se recarga sola cuando se vacía o cuando dejas de disparar un momento. Verás la munición bajo el personaje y en el botón de disparo.
 
-## Tiendita (dos monedas)
+## Tiendita del fin del mundo (dos monedas)
 
-Se abre automáticamente al superar cada oleada.
+Ya no se abre sola: al **subir de nivel**, la pantalla de mejoras tiene un botón para entrar. El juego sigue en pausa mientras compras, y con «Volver» regresas a elegir tu carta.
 
 - **Cristales:** los orbes que recoges (dan XP y cristales a la vez) más un bono por oleada superada. Sirven para mejoras progresivas: daño, cadencia, cargador, velocidad de recarga, alcance y botiquín.
 - **Sangre:** pagas con tu **vida actual**. Las mejoras son más potentes (balas de sangre, frenesí, +1 proyectil, perforación), pero empiezas la oleada herido. También puedes **vender sangre** a cambio de cristales. Nunca te deja por debajo de 1 de vida.
 
-## Escenario
+- **Refrescos:** se pagan con cristales y se guardan (máx. 3 de cada). Se beben durante la partida para obtener un efecto temporal:
 
-El mundo es infinito y se genera por celdas a partir de una semilla distinta en cada partida. Tiene rocas facetadas, bloques de piedra, columnas y estanques de agua turquesa. Todos son obstáculos. Las rocas, los bloques y las columnas también paran las balas, y el auto-apuntado solo fija zombis que estén a la vista.
+| Refresco | Efecto |
+|---|---|
+| Plomo-Cola | Balas ilimitadas durante 10 s (sin recargar) |
+| Turbo Naranja | Corres un 60 % más rápido durante 20 s |
+| Fizz Furia | Daño x2 durante 12 s |
+| Gaseosa de Hongo | Regeneras 6 de vida por segundo durante 10 s |
+
+## Escenarios (cambian cada 10 oleadas)
+
+El mundo es infinito y se genera por celdas a partir de una semilla distinta en cada partida. Cada 10 oleadas, un cierre de iris lleva al jugador a una zona nueva. Al acabar la tercera, el ciclo vuelve a empezar:
+
+1. **Ciudad en Ruinas** (oleadas 1-10): coches oxidados humeantes, escombros, bidones, bidones en llamas, farolas parpadeantes y charcos. Cae ceniza.
+2. **Páramo Tóxico** (11-20): árboles muertos con cuervos, rocas con calavera, bidones de residuos y charcas verdes burbujeantes. Flotan esporas.
+3. **Zona Cero** (21-30): vigas retorcidas, escombros, fuego y lagos de lava con grietas incandescentes. Suben ascuas.
+
+Los objetos altos bloquean el paso y las balas, y el auto-apuntado solo fija zombis que estén a la vista. Los charcos también cortan el paso, pero las balas pasan por encima.
 
 ## Estructura
 
 ```
-index.html        Pantallas (inicio, subida de nivel, game over), HUD y botones
+index.html        Pantallas (inicio, subida de nivel, tiendita, game over), HUD y botones
 css/style.css     Estilos y diseño responsive
 js/main.js        Arranque, bucle principal y conexión con la interfaz (DOM)
 js/game.js        Lógica: oleadas, combate, auto-apuntado, XP, niveles y game feel
@@ -54,9 +70,13 @@ js/entities.js    Jugador, zombis, balas, orbes, partículas, textos y manchas
 js/config.js      Balance: estadísticas, tipos de zombi y escalado de oleadas
 js/upgrades.js    Cartas de mejora al subir de nivel
 js/shop.js        Objetos de la tiendita, precios y monedas
-js/render.js      Renderizado low-poly en Canvas: proyección 3/4, caras sombreadas, personajes y efectos
-js/world.js       Generación procedural de obstáculos y colisiones con el escenario
+js/sodas.js       Refrescos (potenciadores temporales) y su icono de lata en SVG
+js/biomes.js      Zonas del apocalipsis: paleta, objetos y ambiente de cada escenario
+js/render.js      Renderizado en Canvas estilo dibujo animado: personajes, escenarios, efectos y pantalla
+js/world.js       Generación procedural de obstáculos según la zona y colisiones
 js/input.js       Joystick virtual, botón de disparo, teclado y ratón
 js/audio.js       Efectos de sonido sintetizados con Web Audio API
 js/utils.js       Funciones matemáticas
 ```
+
+Para depurar, abre `http://localhost:8000/?debug`: el juego queda accesible en la consola como `window.game`.

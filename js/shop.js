@@ -1,4 +1,6 @@
-// Tiendita entre oleadas: dos monedas.
+import { SODAS, SODA_MAX, canSVG } from "./sodas.js";
+
+// Tiendita del fin del mundo (se abre a mano al subir de nivel): dos monedas.
 //  - Cristales: los orbes que recoges (también dan XP).
 //  - Sangre: tu propia vida actual. Mejoras más potentes, pero entras herido a la siguiente oleada.
 
@@ -144,6 +146,22 @@ export const SHOP_ITEMS = [
     gain: (game) => 12 + game.wave * 2,
     apply: (p, game) => { game.crystals += 12 + game.wave * 2; },
   },
+
+  // ----------------------------------------------------------- refrescos
+  ...SODAS.map((soda) => ({
+    id: "s_" + soda.id,
+    soda: soda.id,
+    currency: "crystal",
+    name: soda.name,
+    desc: soda.desc,
+    color: soda.color,
+    base: soda.price,
+    growth: 1,
+    max: Infinity,
+    icon: canSVG(soda.color, soda.label),
+    available: (p, game) => (game.sodas[soda.id] || 0) < SODA_MAX,
+    apply: (p, game) => { game.addSoda(soda.id); },
+  })),
 ];
 
 /** Precio de un objeto según su nivel actual. */
@@ -157,9 +175,9 @@ export function itemCost(item, level) {
 export function itemState(game, item) {
   const p = game.player;
   const level = game.shopLevels[item.id] || 0;
-  const cost = itemCost(item, level);
+  const cost = item.soda ? item.base : itemCost(item, level);
   const maxed = level >= item.max;
-  const available = !item.available || item.available(p);
+  const available = !item.available || item.available(p, game);
   // La sangre nunca puede matarte: debes quedarte con al menos 1 de vida
   const affordable = item.currency === "crystal" ? game.crystals >= cost : p.hp - cost >= 1;
   return { level, cost, maxed, available, affordable, canBuy: !maxed && available && affordable };

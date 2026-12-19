@@ -157,6 +157,22 @@ export class Sfx {
     this._noise({ dur: 0.25, vol: 0.25, filter: "lowpass", freq: 900, freq1: 200 });
   }
 
+  drink() {
+    if (!this._ok("drink", 120)) return;
+    // Chas de la lata + burbujas + trago
+    this._noise({ dur: 0.12, vol: 0.35, filter: "highpass", freq: 2500 });
+    for (let i = 0; i < 5; i++) {
+      this._tone({ type: "sine", f0: 500 + Math.random() * 700, f1: 1400, dur: 0.05, vol: 0.05, delay: 0.1 + i * 0.05 });
+    }
+    this._tone({ type: "sine", f0: 180, f1: 90, dur: 0.14, vol: 0.25, delay: 0.38 });
+    this._tone({ type: "square", f0: 523, f1: 1046, dur: 0.18, vol: 0.05, delay: 0.5 });
+  }
+
+  buffEnd() {
+    if (!this._ok("buffEnd", 200)) return;
+    this._tone({ type: "triangle", f0: 700, f1: 300, dur: 0.22, vol: 0.08 });
+  }
+
   fail() {
     if (!this._ok("fail", 120)) return;
     this._tone({ type: "sawtooth", f0: 140, f1: 110, dur: 0.18, vol: 0.1 });

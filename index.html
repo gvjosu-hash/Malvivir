@@ -42,9 +42,13 @@
     <span class="ammo" id="ammo">14</span>
   </button>
 
+  <!-- Refrescos: botones pequeños que solo aparecen si tienes latas -->
+  <div id="sodas" class="hidden"></div>
+
   <div id="pc-hint" class="hidden">
     <span><kbd>WASD</kbd>/<kbd>↑↓←→</kbd> mover</span>
     <span><kbd>Espacio</kbd>/<kbd>Clic</kbd> disparar</span>
+    <span><kbd>1</kbd>-<kbd>4</kbd> refrescos</span>
   </div>
 
   <!-- Pantalla de inicio -->
@@ -64,14 +68,18 @@
       <h2 class="lu-title">¡SUBES DE NIVEL!</h2>
       <p class="lu-sub" id="lvl-sub">Elige una mejora</p>
       <div class="cards" id="cards"></div>
+      <button id="btn-open-shop" class="btn shop-open">
+        <svg viewBox="0 0 24 24"><path d="M3 9l2-5h14l2 5M3 9h18v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM5 13v7h14v-7M10 20v-4h4v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        <span>TIENDITA DEL FIN DEL MUNDO <small id="shop-open-wallet"></small></span>
+      </button>
     </div>
   </section>
 
-  <!-- Tiendita entre oleadas -->
+  <!-- Tiendita del fin del mundo (se abre a mano desde la subida de nivel) -->
   <section id="screen-shop" class="screen hidden">
     <div class="shop-wrap">
-      <h2 class="shop-title">LA TIENDITA</h2>
-      <p class="shop-sub" id="shop-sub">Oleada superada. Gasta lo que tengas… o lo que eres.</p>
+      <h2 class="shop-title">TIENDITA<br /><span>DEL FIN DEL MUNDO</span></h2>
+      <p class="shop-sub" id="shop-sub">Gasta lo que tengas… o lo que eres.</p>
       <div class="wallet">
         <div class="coin crystal"><i id="wallet-crystal-ico"></i><span><small>CRISTALES</small><b id="wallet-crystals">0</b></span></div>
         <div class="coin blood"><i id="wallet-blood-ico"></i><span><small>SANGRE (VIDA)</small><b id="wallet-blood">100 / 100</b></span></div>
@@ -86,8 +94,13 @@
           <p class="col-note">Más poder, pero empiezas la oleada herido. Nunca te deja por debajo de 1.</p>
           <div class="shop-list" id="shop-blood"></div>
         </div>
+        <div class="shop-col">
+          <h3 class="col-title soda">Refrescos</h3>
+          <p class="col-note">Bébelos durante la partida con los botones de lata (teclas 1-4). Máx. 3 de cada.</p>
+          <div class="shop-list" id="shop-soda"></div>
+        </div>
       </div>
-      <button id="btn-shop-continue" class="btn primary">SIGUIENTE OLEADA</button>
+      <button id="btn-shop-continue" class="btn primary">VOLVER</button>
     </div>
   </section>
 

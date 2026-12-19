@@ -44,8 +44,9 @@ export class Player {
   }
 
   update(dt, move) {
-    const tx = move.x * this.speed;
-    const ty = move.y * this.speed;
+    const spd = this.speed * (this.speedMul || 1);
+    const tx = move.x * spd;
+    const ty = move.y * spd;
     const k = damp(14, dt);
     this.vx += (tx - this.vx) * k;
     this.vy += (ty - this.vy) * k;
