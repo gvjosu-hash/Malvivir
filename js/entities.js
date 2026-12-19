@@ -18,6 +18,8 @@ export class Player {
     this.range = PLAYER.range;
     this.pickupRadius = PLAYER.pickupRadius;
     this.multishot = 1;
+    this.saws = 0; // sierras orbitales
+    this.molotov = 0; // nivel del lanzamiento automático de molotovs
     this.pierce = 0;
     this.crit = 0.05;
     this.regen = 0;
@@ -91,28 +93,123 @@ export class Zombie {
     this.flash = 0;
     this.phase = Math.random() * TAU;
     this.dead = false;
+    // Estado de comportamiento (escupidor, hinchado, embestidor y jefe)
+    this.state = "walk";
+    this.stateT = 0;
+    this.cd = rand(1, 2.5);
+    this.strafe = Math.random() < 0.5 ? -1 : 1;
+    this.dashA = 0;
+    this.fuse = 0;
+    this.sawCd = 0;
   }
 
-  update(dt, player) {
+  /** Mueve al zombi; `game` resuelve las acciones especiales (escupir, explotar, embestir...). */
+  update(dt, player, game) {
     const dx = player.x - this.x;
     const dy = player.y - this.y;
     const d = Math.hypot(dx, dy) || 1;
     let ax = dx / d;
     let ay = dy / d;
-    this.phase += dt * (this.type === "runner" ? 14 : 5);
-    if (this.type === "walker") {
-      // Tambaleo característico
-      const w = Math.sin(this.phase * 0.6) * 0.45;
-      const c = Math.cos(w), s = Math.sin(w);
-      [ax, ay] = [ax * c - ay * s, ax * s + ay * c];
+    let sp = this.speed;
+    const fast = this.type === "runner" || (this.type === "charger" && this.state === "dash");
+    this.phase += dt * (fast ? 14 : 5);
+    this.cd -= dt;
+    this.sawCd -= dt;
+    this.flash -= dt;
+
+    switch (this.type) {
+      case "walker": {
+        // Tambaleo característico
+        const w = Math.sin(this.phase * 0.6) * 0.45;
+        const c = Math.cos(w), s = Math.sin(w);
+        [ax, ay] = [ax * c - ay * s, ax * s + ay * c];
+        break;
+      }
+      case "spitter": {
+        // Mantiene la distancia, se mueve de lado y escupe ácido donde vas a estar
+        if (this.state === "spit") {
+          sp = 0;
+          this.stateT -= dt;
+          if (this.stateT <= 0) {
+            this.state = "walk";
+            game.spit(this);
+          }
+        } else if (d < 330) {
+          const back = d < 230 ? -0.7 : 0.1;
+          ax = (-dy / d) * this.strafe * 0.8 + (dx / d) * back;
+          ay = (dx / d) * this.strafe * 0.8 + (dy / d) * back;
+          sp *= 0.75;
+          if (this.cd <= 0 && game.canSee(this)) {
+            this.state = "spit";
+            this.stateT = 0.45;
+            this.cd = rand(3, 4.2);
+          }
+          if (Math.random() < dt * 0.3) this.strafe *= -1;
+        }
+        break;
+      }
+      case "bloater": {
+        // Se infla y revienta al llegar a ti
+        if (this.state === "fuse") {
+          sp = 0;
+          this.stateT -= dt;
+          if (this.stateT <= 0) game.killZombie(this);
+        } else if (d < this.r + player.r + 30) {
+          this.state = "fuse";
+          this.stateT = 0.7;
+          game.warn(this.x, this.y);
+        }
+        break;
+      }
+      case "charger": {
+        // Apunta, avisa y embiste en línea recta
+        if (this.state === "aim") {
+          sp = 0;
+          this.stateT -= dt;
+          if (this.stateT > 0.25) this.dashA = Math.atan2(dy, dx);
+          if (this.stateT <= 0) {
+            this.state = "dash";
+            this.stateT = 0.55;
+            game.sfx.charge();
+          }
+        } else if (this.state === "dash") {
+          ax = Math.cos(this.dashA);
+          ay = Math.sin(this.dashA);
+          sp = 600;
+          this.stateT -= dt;
+          if (this.stateT <= 0) {
+            this.state = "stun";
+            this.stateT = 0.7;
+          }
+        } else if (this.state === "stun") {
+          sp = 0;
+          this.stateT -= dt;
+          if (this.stateT <= 0) {
+            this.state = "walk";
+            this.cd = rand(1.6, 2.6);
+          }
+        } else if (this.cd <= 0 && d < 360 && d > 80 && game.canSee(this)) {
+          this.state = "aim";
+          this.stateT = 0.8;
+          game.warn(this.x, this.y);
+        }
+        break;
+      }
+      case "boss":
+        sp *= game.bossAI(this, dt, d, dx, dy);
+        if (this.state === "dash") {
+          ax = Math.cos(this.dashA);
+          ay = Math.sin(this.dashA);
+        }
+        break;
     }
-    this.x += (ax * this.speed + this.kx) * dt;
-    this.y += (ay * this.speed + this.ky) * dt;
+    this.x += (ax * sp + this.kx) * dt;
+    this.y += (ay * sp + this.ky) * dt;
     const kd = 1 - damp(9, dt);
     this.kx *= kd;
     this.ky *= kd;
-    this.angle = lerpAngle(this.angle, Math.atan2(dy, dx), damp(8, dt));
-    this.flash -= dt;
+    const face = this.state === "dash" || this.state === "aim" ? this.dashA : Math.atan2(dy, dx);
+    this.angle = lerpAngle(this.angle, face, damp(8, dt));
   }
 }
 
@@ -155,10 +252,15 @@ export class Orb {
     this.t = Math.random() * 10;
     this.magnet = false;
     this.dead = false;
+    this.life = 13; // si no lo recoges, se desvanece
   }
 
   update(dt, player) {
     this.t += dt;
+    if (!this.magnet) {
+      this.life -= dt;
+      if (this.life <= 0) this.dead = true;
+    }
     const dx = player.x - this.x;
     const dy = player.y - this.y;
     const d = Math.hypot(dx, dy) || 1;

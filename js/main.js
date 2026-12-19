@@ -386,7 +386,9 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
-  game.update(dt, input);
+  // En modo depuración, window.gameSpeed acelera la simulación (para pruebas)
+  const steps = window.gameSpeed || 1;
+  for (let i = 0; i < steps; i++) game.update(dt, input);
   renderer.render(game);
   updateHud();
   requestAnimationFrame(frame);

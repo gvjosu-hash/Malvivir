@@ -1,5 +1,6 @@
 // Lógica principal: estado, oleadas, combate, experiencia y niveles.
-import { PLAYER, MAX_ALIVE, waveConfig, xpForLevel } from "./config.js";
+import { PLAYER, MAX_ALIVE, SAW_R, waveConfig, xpForLevel, playerPower, expectedPower } from "./config.js";
+import { EVENTS, BOSS_NAMES, rollEvent, applyEvent } from "./events.js";
 import { Player, Zombie, Bullet, Orb, Particle, FloatingText, Decal } from "./entities.js";
 import { rollUpgrades, applyUpgrade } from "./upgrades.js";
 import { itemState } from "./shop.js";
@@ -50,6 +51,17 @@ export class Game {
     this.texts = [];
     this.decals = [];
     this.corpses = []; // zombis cayendo al morir
+    this.hazards = []; // ácido en vuelo, bombas, golpes del jefe, molotovs (con aviso en el suelo)
+    this.puddles = []; // charcos de ácido (te dañan) y fuego (daña a los zombis)
+    this.rings = []; // ondas expansivas (solo visual)
+    this.crates = []; // cajas de suministros
+    this.event = null; // evento de la oleada actual
+    this.boss = null;
+    this.bossPending = false;
+    this.shellT = 0;
+    this.crateT = 0;
+    this.molotovT = 3;
+    this.acidTick = 0;
     this.hitStop = 0;
     this.cam = { x: 0, y: 0 };
     this.trauma = 0;
@@ -141,10 +153,13 @@ export class Game {
       this.world.resolve(p, p.r);
       this._updateWeapon(sdt, input.isFiring());
       this._updateWaves(sdt);
+      this._updateExtras(sdt);
+      this._updateCrates(sdt);
     }
 
     this._updateZombies(sdt);
     this._updateBullets(sdt);
+    this._updateHazards(sdt);
     this._updateOrbs(sdt);
     this._updateFx(sdt);
     this._updateCamera(dt);
@@ -156,15 +171,33 @@ export class Game {
   // --------------------------------------------------------------- oleadas
   startWave(n) {
     this.wave = n;
-    this.waveCfg = waveConfig(n);
+    const cfg = waveConfig(n);
+    // Dificultad adaptativa: si tu poder de fuego supera lo esperado, los zombis aguantan más
+    const ratio = playerPower(this.player) / expectedPower(n);
+    // Margen: dejamos que el jugador se sienta fuerte, pero un "build roto" ya no trivializa las oleadas altas.
+    const ramp = Math.min(1, Math.max(0, (n - 4) / 8));
+    const excess = ratio / 1.6;
+    if (excess > 1 && ramp > 0) cfg.hpMul *= Math.min(4, Math.pow(excess, 0.55 * ramp));
+    this.event = rollEvent(n, this.lastEvent, cfg.boss);
+    this.lastEvent = this.event;
+    if (this.event) applyEvent(this.event, cfg);
+    this.reward = cfg.reward || 1;
+    this.waveCfg = cfg;
+    this.bossPending = cfg.boss;
+    this.shellT = 3;
+    this.crateT = Math.random() < 0.5 ? rand(6, 16) : -1;
+    if (this.event === "supplies") for (let i = 0; i < 3; i++) this._spawnCrate();
     this.toSpawn = this.waveCfg.count;
     this.bigToSpawn = this.waveCfg.extraBrutes;
     this.spawnTimer = 1.0;
     this.cleared = false;
-    const sub = this.bigToSpawn
-      ? "¡Se acercan brutos gigantes!"
+    const ev = this.event && EVENTS[this.event];
+    const sub = cfg.boss
+      ? "¡Se acerca el jefe de la zona!"
+      : ev ? `${ev.name}: ${ev.sub}`
+      : this.bigToSpawn ? "¡Se acercan brutos gigantes!"
       : n % 10 === 1 ? `Zona ${this.zone + 1}: ${this.world.biome.name}` : "";
-    this._banner(`OLEADA ${n}`, sub, 2.6);
+    this._banner(`OLEADA ${n}`, sub, ev ? 3.2 : 2.6);
     this.sfx.waveStart();
   }
 
@@ -174,15 +207,38 @@ export class Game {
 
   _updateWaves(dt) {
     const cfg = this.waveCfg;
+    const p = this.player;
+    if (!this.cleared) {
+      // Jefe de zona
+      if (this.bossPending && cfg.count - this.toSpawn >= cfg.count * 0.35) this._spawnBoss();
+      // Bombardeo: proyectiles que caen cerca de ti, con aviso
+      if (this.event === "bombing") {
+        this.shellT -= dt;
+        if (this.shellT <= 0) {
+          this.shellT = rand(0.8, 1.5);
+          const a = Math.random() * TAU, rr = rand(0, 120);
+          this.hazards.push({
+            kind: "shell", x: p.x + p.vx * 0.7 + Math.cos(a) * rr, y: p.y + p.vy * 0.7 + Math.sin(a) * rr,
+            t: 0, dur: 1.25, r: 85, dmgP: Math.round(18 * cfg.damageMul), dmgZ: 40 * cfg.hpMul,
+          });
+        }
+      }
+      // Caja de suministros ocasional
+      if (this.crateT > 0) {
+        this.crateT -= dt;
+        if (this.crateT <= 0) this._spawnCrate();
+      }
+    }
     if (this.toSpawn > 0 || this.bigToSpawn > 0) {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0 && this.zombies.length < MAX_ALIVE) {
-        this._spawnGroup();
-        this.spawnTimer = cfg.interval * rand(0.7, 1.3);
+        const k = this._spawnGroup();
+        this.spawnTimer = cfg.interval * rand(0.7, 1.3) * k;
       }
-    } else if (this.zombies.length === 0) {
+    } else if (this.zombies.length === 0 && !this.bossPending) {
       if (!this.cleared) {
         this.cleared = true;
+        this.event = null;
         this.intermission = 3;
         const bonus = this.wave * 100;
         const crystalBonus = 5 + this.wave * 2;
@@ -261,6 +317,9 @@ export class Game {
       this.orbs.length = 0;
       this.decals.length = 0;
       this.corpses.length = 0;
+      this.hazards.length = 0;
+      this.puddles.length = 0;
+      this.crates.length = 0;
       this.zone = f.zone;
       this.world = new World(undefined, f.biome, p.x, p.y);
       this._banner(`ZONA ${f.zone + 1}: ${f.biome.name.toUpperCase()}`, f.biome.sub, 3.2);
@@ -366,15 +425,29 @@ export class Game {
     return { x: p.x + (Math.random() < 0.5 ? -hw : hw), y: p.y + rand(-hh, hh) };
   }
 
+  /** Genera un grupo de zombis. Devuelve un multiplicador para la espera hasta el siguiente. */
   _spawnGroup() {
     const cfg = this.waveCfg;
+    if (cfg.ring && this.toSpawn > 4 && Math.random() < 0.4) {
+      // Emboscada: un anillo completo alrededor del jugador
+      const p = this.player;
+      const n = Math.min(this.toSpawn, 8 + cfg.groupMax);
+      const R = Math.hypot(this.view.w, this.view.h) / 2 + 30;
+      const a0 = Math.random() * TAU;
+      for (let i = 0; i < n; i++) {
+        const a = a0 + (i / n) * TAU;
+        this._addZombie(new Zombie(pickWeighted(cfg.weights), p.x + Math.cos(a) * R, p.y + Math.sin(a) * R, cfg));
+        this.toSpawn--;
+      }
+      return 4;
+    }
     const pos = this._edgePoint();
     if (this.bigToSpawn > 0 && this.toSpawn <= cfg.count * 0.6) {
       this._addZombie(new Zombie("brute", pos.x, pos.y, { ...cfg, big: true }));
       this.bigToSpawn--;
-      return;
+      return 1;
     }
-    if (this.toSpawn <= 0) return;
+    if (this.toSpawn <= 0) return 1;
     const type = pickWeighted(cfg.weights);
     let size = type === "brute" ? 1 : randInt(1, cfg.groupMax);
     if (type === "runner") size += 1;
@@ -382,6 +455,30 @@ export class Game {
       this._addZombie(new Zombie(type, pos.x + rand(-45, 45), pos.y + rand(-45, 45), cfg));
       this.toSpawn--;
     }
+    return 1;
+  }
+
+  _spawnBoss() {
+    this.bossPending = false;
+    const cfg = this.waveCfg;
+    const pos = this._edgePoint();
+    const z = new Zombie("boss", pos.x, pos.y, cfg);
+    z.maxHp = z.hp = Math.round(z.def.hp * cfg.hpMul * (1 + this.zone * 0.25));
+    z.name = BOSS_NAMES[this.zone % BOSS_NAMES.length];
+    z.cd = 2.5;
+    this._addZombie(z);
+    this.boss = z;
+    this._banner("¡JEFE!", z.name, 3);
+    this.sfx.roar();
+    this.addTrauma(0.6);
+  }
+
+  _spawnCrate() {
+    const p = this.player;
+    const a = Math.random() * TAU, d = rand(260, 470);
+    const c = { x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d, t: 0, life: 20, dead: false };
+    this.world.resolve(c, 30);
+    this.crates.push(c);
   }
 
   _addZombie(z) {
@@ -392,7 +489,8 @@ export class Game {
   // --------------------------------------------------------------- combate
   _findTarget() {
     const p = this.player;
-    const r2 = p.range * p.range;
+    const range = p.range * (this.event === "fog" ? 0.62 : 1);
+    const r2 = range * range;
     let best = null;
     let bd = Infinity;
     // Solo zombis visibles (con un pequeño margen) y dentro del alcance
@@ -452,21 +550,28 @@ export class Game {
   }
 
   _hitZombie(z, b) {
-    const dmg = Math.max(1, Math.round(b.damage * rand(0.9, 1.1) * (b.crit ? 2 : 1)));
+    const sp = Math.hypot(b.vx, b.vy) || 1;
+    this._damageZombie(z, b.damage * rand(0.9, 1.1) * (b.crit ? 2 : 1), b.vx / sp, b.vy / sp, b.crit ? 280 : 170, b.crit);
+  }
+
+  /** Daño genérico a un zombi (balas, sierras, explosiones, fuego). */
+  _damageZombie(z, amount, nx, ny, kb = 170, crit = false, quiet = false) {
+    if (z.dead) return;
+    const dmg = Math.max(1, Math.round(amount));
     z.hp -= dmg;
     z.flash = 0.08;
-    const sp = Math.hypot(b.vx, b.vy) || 1;
-    const nx = b.vx / sp, ny = b.vy / sp;
-    const kb = (b.crit ? 280 : 170) / z.mass;
-    z.kx += nx * kb;
-    z.ky += ny * kb;
-    this._text(z.x, z.y - z.r - 4, b.crit ? `${dmg}!` : `${dmg}`, b.crit ? "#ffe066" : "#ffffff", b.crit ? 22 : 15);
-    for (let i = 0; i < 4; i++) {
+    z.kx += (nx * kb) / z.mass;
+    z.ky += (ny * kb) / z.mass;
+    // con mucha cadencia, solo se muestran algunos números para no tapar la acción
+    if (!quiet && (crit || this.texts.length < 28)) {
+      this._text(z.x, z.y - z.r - 4, crit ? `${dmg}!` : `${dmg}`, crit ? "#ffe066" : "#ffffff", crit ? 22 : 15);
+    }
+    for (let i = 0; i < (quiet ? 1 : 4); i++) {
       const a = Math.atan2(ny, nx) + rand(-0.7, 0.7);
       const s = rand(80, 260);
       this._particle(z.x, z.y, Math.cos(a) * s, Math.sin(a) * s, rand(0.2, 0.45), rand(2, 4), i % 2 ? "#d23a4f" : "#5fb38c");
     }
-    this.sfx.hit();
+    if (!quiet) this.sfx.hit();
     if (z.hp <= 0) this._killZombie(z, nx, ny);
   }
 
@@ -481,15 +586,32 @@ export class Game {
     if (z.type === "brute") this.hitStop = 0.06;
     this.kills++;
     this.score += z.score * (1 + (this.wave - 1) * 0.1);
+    if (z.type === "bloater") {
+      // Revienta: daña a todo lo que esté cerca (también a otros zombis: ¡reacciones en cadena!)
+      this.hazards.push({
+        kind: "boom", x: z.x, y: z.y, t: 0, dur: 0.12, r: 105,
+        dmgP: Math.round(z.damage * 1.6), dmgZ: 45 * this.waveCfg.hpMul,
+      });
+    }
+    if (z === this.boss) {
+      this.boss = null;
+      const bonus = Math.round(30 + this.wave * 3);
+      this.crystals += bonus;
+      this.totalCrystals += bonus;
+      this._banner("¡JEFE DERROTADO!", `+${bonus} cristales`, 2.6);
+      this.hitStop = 0.18;
+      this.addTrauma(1);
+      this.rings.push({ x: z.x, y: z.y, t: 0, life: 0.6, r: 260, color: "#ffd84a" });
+    }
 
-    let v = z.xp;
+    let v = Math.round(z.xp * (this.reward || 1));
     while (v > 0) {
       const val = v >= 5 ? 5 : 1;
       this.orbs.push(new Orb(z.x + rand(-6, 6), z.y + rand(-6, 6), val));
       v -= val;
     }
 
-    const big = z.type === "brute";
+    const big = z.type === "brute" || z.type === "boss";
     const n = big ? 34 : 16;
     for (let i = 0; i < n; i++) {
       const a = Math.random() * TAU;
@@ -509,6 +631,11 @@ export class Game {
   _damagePlayer(z, nx, ny) {
     const p = this.player;
     if (p.invuln > 0 || !p.alive) return;
+    if (z.state === "dash") {
+      // la embestida se frena al chocar contigo
+      z.state = z.type === "boss" ? "walk" : "stun";
+      z.stateT = 0.8;
+    }
     p.hp -= z.damage;
     p.invuln = PLAYER.invuln;
     this.hurtFlash = 1;
@@ -548,6 +675,278 @@ export class Game {
 
   addTrauma(v) {
     this.trauma = Math.min(1, this.trauma + v);
+  }
+
+  // ------------------------------------------------- acciones de los zombis
+  /** ¿Está el zombi en pantalla y con línea de visión hacia el jugador? */
+  canSee(z) {
+    const p = this.player;
+    if (Math.abs(z.x - this.cam.x) > this.view.w / 2 || Math.abs(z.y - this.cam.y) > this.view.h / 2) return false;
+    return !this.world.tallOnSegment(z.x, z.y, p.x, p.y, -2);
+  }
+
+  /** El escupidor lanza una bola de ácido a donde vas a estar. */
+  spit(z) {
+    const p = this.player;
+    this.hazards.push({
+      kind: "glob", sx: z.x, sy: z.y, x: p.x + p.vx * 0.55 + rand(-25, 25), y: p.y + p.vy * 0.55 + rand(-25, 25),
+      t: 0, dur: 0.85, r: 44, dmgP: z.damage, acid: 4 * this.waveCfg.damageMul,
+    });
+    this.sfx.spit();
+  }
+
+  /** Aviso visual y sonoro de un ataque fuerte. */
+  warn(x, y) {
+    this._text(x, y - 40, "!", "#ffd84a", 30);
+    this.sfx.warn();
+  }
+
+  killZombie(z) {
+    this._killZombie(z, 0, 0);
+  }
+
+  /** Inteligencia del jefe. Devuelve el multiplicador de velocidad de este fotograma. */
+  bossAI(z, dt, d, dx, dy) {
+    if (z.state === "walk") {
+      if (z.cd <= 0) {
+        const enraged = z.hp < z.maxHp * 0.5;
+        const opts = d < 230 ? ["slam", "slam", "vomit", "summon"] : ["vomit", "charge", "charge", "summon", "slam"];
+        const atk = opts[Math.floor(Math.random() * opts.length)];
+        z.state = atk;
+        z.stateT = atk === "slam" ? 0.95 : atk === "charge" ? 0.9 : 0.6;
+        z.cd = enraged ? rand(1.3, 2) : rand(2.2, 3.1);
+        if (atk === "slam") {
+          this.hazards.push({ kind: "slam", x: z.x, y: z.y, t: 0, dur: 0.95, r: 200, dmgP: Math.round(z.damage * 1.2) });
+        }
+        this.warn(z.x, z.y - z.r);
+      }
+      return 1;
+    }
+    z.stateT -= dt;
+    switch (z.state) {
+      case "charge":
+        if (z.stateT > 0.3) z.dashA = Math.atan2(dy, dx);
+        if (z.stateT <= 0) {
+          z.state = "dash";
+          z.stateT = 0.8;
+          this.sfx.charge();
+        }
+        return 0;
+      case "dash":
+        if (z.stateT <= 0) z.state = "walk";
+        return 540 / z.speed;
+      case "vomit":
+        if (z.stateT <= 0) {
+          z.state = "walk";
+          const p = this.player;
+          for (let i = 0; i < 7; i++) {
+            const a = Math.random() * TAU, rr = i === 0 ? 0 : rand(50, 170);
+            this.hazards.push({
+              kind: "glob", sx: z.x, sy: z.y - 30, x: p.x + p.vx * 0.5 + Math.cos(a) * rr, y: p.y + p.vy * 0.5 + Math.sin(a) * rr,
+              t: 0, dur: rand(0.8, 1.2), r: 44, dmgP: Math.round(z.damage * 0.6), acid: 4 * this.waveCfg.damageMul,
+            });
+          }
+          this.sfx.spit();
+        }
+        return 0;
+      case "summon":
+        if (z.stateT <= 0) {
+          z.state = "walk";
+          const n = 4 + this.zone;
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * TAU;
+            this._addZombie(new Zombie("runner", z.x + Math.cos(a) * (z.r + 30), z.y + Math.sin(a) * (z.r + 30), this.waveCfg));
+          }
+          this.rings.push({ x: z.x, y: z.y, t: 0, life: 0.4, r: z.r + 60, color: "#8fbf5a" });
+          this.sfx.roar();
+        }
+        return 0;
+      default:
+        if (z.stateT <= 0) z.state = "walk";
+        return 0;
+    }
+  }
+
+  /** Daño al jugador que no viene de un contacto (ácido, explosiones...). */
+  _hurtPlayer(amount, x, y, invuln = true, knock = 0) {
+    const p = this.player;
+    if (!p.alive || (invuln && p.invuln > 0)) return;
+    const dmg = Math.max(1, Math.round(amount));
+    p.hp -= dmg;
+    if (invuln) p.invuln = PLAYER.invuln;
+    this.hurtFlash = Math.max(this.hurtFlash, invuln ? 1 : 0.45);
+    this.addTrauma(invuln ? 0.45 : 0.12);
+    this.sfx.hurt();
+    this._text(p.x, p.y - p.r - 8, `-${dmg}`, "#ff4a4a", invuln ? 20 : 15);
+    if (knock) {
+      const d = Math.hypot(p.x - x, p.y - y) || 1;
+      p.vx += ((p.x - x) / d) * knock;
+      p.vy += ((p.y - y) / d) * knock;
+    }
+    if (p.hp <= 0) this._die();
+  }
+
+  /** Explosión: daña al jugador y a los zombis dentro del radio. */
+  _explode(x, y, r, dmgP, dmgZ, color = "#ff8a3d") {
+    const p = this.player;
+    if (dmgP > 0 && dist2(p.x, p.y, x, y) < (r + p.r) ** 2) this._hurtPlayer(dmgP, x, y, true, 260);
+    if (dmgZ > 0) {
+      for (const z of this.zombies) {
+        if (z.dead || z === this.boss) continue;
+        const dx = z.x - x, dy = z.y - y;
+        if (dx * dx + dy * dy < (r + z.r) ** 2) {
+          const d = Math.hypot(dx, dy) || 1;
+          this._damageZombie(z, dmgZ, dx / d, dy / d, 420);
+        }
+      }
+    }
+    this.rings.push({ x, y, t: 0, life: 0.35, r, color, pow: true });
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * TAU, sp = rand(80, 420);
+      this._particle(x, y, Math.cos(a) * sp, Math.sin(a) * sp, rand(0.3, 0.7), rand(3, 7), i % 3 ? color : "#3a3335", { drag: 4 });
+    }
+    const scorch = new Decal(x, y, r * 0.45, "#3a3335");
+    scorch.alpha = 0.3;
+    this.decals.push(scorch);
+    this.addTrauma(0.4);
+    this.sfx.explosion();
+  }
+
+  _updateHazards(dt) {
+    const p = this.player;
+    for (const h of this.hazards) {
+      h.t += dt;
+      if (h.t < h.dur) continue;
+      h.dead = true;
+      switch (h.kind) {
+        case "glob":
+          if (dist2(p.x, p.y, h.x, h.y) < (h.r + p.r * 0.5) ** 2) this._hurtPlayer(h.dmgP, h.x, h.y);
+          this.puddles.push({ kind: "acid", x: h.x, y: h.y, r: h.r, t: 0, life: 3.5, dps: h.acid });
+          for (let i = 0; i < 10; i++) {
+            const a = Math.random() * TAU, sp = rand(60, 200);
+            this._particle(h.x, h.y, Math.cos(a) * sp, Math.sin(a) * sp, rand(0.3, 0.5), rand(2, 4), "#9be33a", { drag: 5 });
+          }
+          this.sfx.splat();
+          break;
+        case "shell":
+        case "boom":
+          this._explode(h.x, h.y, h.r, h.dmgP, h.dmgZ);
+          break;
+        case "slam":
+          if (dist2(p.x, p.y, h.x, h.y) < (h.r + p.r) ** 2) this._hurtPlayer(h.dmgP, h.x, h.y, true, 380);
+          this.rings.push({ x: h.x, y: h.y, t: 0, life: 0.45, r: h.r, color: "#c9b28a" });
+          this.addTrauma(0.6);
+          this.sfx.explosion();
+          break;
+        case "molotov":
+          this.puddles.push({ kind: "fire", x: h.x, y: h.y, r: h.r, t: 0, life: h.life, dps: h.dps });
+          this.sfx.splat();
+          break;
+      }
+    }
+    compact(this.hazards);
+
+    // Charcos: el ácido te quema si estás dentro; el fuego quema a los zombis
+    this.acidTick -= dt;
+    const tick = this.acidTick <= 0;
+    if (tick) this.acidTick = 0.4;
+    for (const pd of this.puddles) {
+      pd.t += dt;
+      if (pd.t >= pd.life) pd.dead = true;
+      if (pd.kind === "acid") {
+        if (tick && p.alive && dist2(p.x, p.y, pd.x, pd.y) < (pd.r * 0.9) ** 2) this._hurtPlayer(pd.dps * 0.4, pd.x, pd.y, false);
+      } else {
+        for (const z of this.zombies) {
+          if (!z.dead && dist2(z.x, z.y, pd.x, pd.y) < (pd.r + z.r * 0.5) ** 2) {
+            this._damageZombie(z, pd.dps * dt, 0, 0, 0, false, true);
+          }
+        }
+      }
+    }
+    compact(this.puddles);
+    compact(this.zombies);
+
+    for (const rg of this.rings) {
+      rg.t += dt;
+      if (rg.t >= rg.life) rg.dead = true;
+    }
+    compact(this.rings);
+  }
+
+  /** Armas extra de las mejoras: sierras orbitales y molotovs automáticos. */
+  _updateExtras(dt) {
+    const p = this.player;
+    if (p.saws > 0) {
+      const fury = this.buffActive("fury") ? 2 : 1;
+      for (let i = 0; i < p.saws; i++) {
+        const a = this.clock * 3.4 + (i / p.saws) * TAU;
+        const bx = p.x + Math.cos(a) * SAW_R, by = p.y + Math.sin(a) * SAW_R * 0.75;
+        for (const z of this.zombies) {
+          if (z.dead || z.sawCd > 0) continue;
+          const dx = z.x - bx, dy = z.y - by;
+          if (dx * dx + dy * dy < (z.r + 13) ** 2) {
+            z.sawCd = 0.3;
+            const d = Math.hypot(z.x - p.x, z.y - p.y) || 1;
+            this._damageZombie(z, p.damage * 0.85 * fury, (z.x - p.x) / d, (z.y - p.y) / d, 220);
+            this._particle(bx, by, rand(-120, 120), rand(-120, 120), 0.15, 3, "#ffe066", { glow: true, drag: 8 });
+          }
+        }
+      }
+      compact(this.zombies);
+    }
+    if (p.molotov > 0) {
+      this.molotovT -= dt;
+      if (this.molotovT <= 0) {
+        const r2 = p.range * p.range;
+        const cands = this.zombies.filter((z) => !z.dead && dist2(z.x, z.y, p.x, p.y) < r2);
+        if (cands.length) {
+          const z = cands[Math.floor(Math.random() * cands.length)];
+          const lv = p.molotov;
+          this.hazards.push({
+            kind: "molotov", sx: p.x, sy: p.y, x: z.x + z.vx * 0.5, y: z.y + z.vy * 0.5, t: 0, dur: 0.6,
+            r: 52 + lv * 8, life: 2.4 + lv * 0.4, dps: p.damage * 1.4,
+          });
+          this.molotovT = Math.max(1.6, 5.4 - lv * 0.8);
+        } else this.molotovT = 0.5;
+      }
+    }
+  }
+
+  _updateCrates(dt) {
+    const p = this.player;
+    for (const c of this.crates) {
+      c.t += dt;
+      c.life -= dt;
+      if (c.life <= 0) c.dead = true;
+      if (c.dead || !p.alive) continue;
+      if (dist2(p.x, p.y, c.x, c.y) < (p.r + 26) ** 2) {
+        c.dead = true;
+        const cr = Math.round((6 + this.wave * 2) * (this.reward || 1));
+        this.crystals += cr;
+        this.totalCrystals += cr;
+        let msg = `+${cr} cristales`;
+        const roll = Math.random();
+        if (roll < 0.4) {
+          const opts = SODAS.filter((sd) => (this.sodas[sd.id] || 0) < SODA_MAX);
+          if (opts.length) {
+            const sd = opts[Math.floor(Math.random() * opts.length)];
+            this.addSoda(sd.id);
+            msg = `¡${sd.name}!`;
+          }
+        } else if (roll < 0.65 && p.hp < p.maxHp) {
+          p.heal(p.maxHp * 0.3);
+          msg = "+30% vida";
+        }
+        this._text(c.x, c.y - 30, msg, "#ffd84a", 20);
+        this.rings.push({ x: c.x, y: c.y, t: 0, life: 0.35, r: 60, color: "#ffd84a" });
+        for (let i = 0; i < 18; i++) {
+          const a = (i / 18) * TAU;
+          this._particle(c.x, c.y, Math.cos(a) * 240, Math.sin(a) * 240, 0.4, 4, "#ffd84a", { glow: true, drag: 5 });
+        }
+        this.sfx.crate();
+      }
+    }
+    compact(this.crates);
   }
 
   // ------------------------------------------------------------ experiencia
@@ -594,7 +993,7 @@ export class Game {
 
     for (const z of zs) {
       const ox = z.x, oy = z.y;
-      if (p.alive) z.update(dt, p);
+      if (p.alive) z.update(dt, p, this);
       else { z.kx *= 0.9; z.ky *= 0.9; z.flash -= dt; }
       z.vx = (z.x - ox) / (dt || 1);
       z.vy = (z.y - oy) / (dt || 1);
@@ -688,7 +1087,7 @@ export class Game {
     if (this.streakTimer <= 0) this.pickupStreak = 0;
     for (const o of this.orbs) {
       const d = o.update(dt, p);
-      if (p.alive && d < p.r + o.r + 4) {
+      if (!o.dead && p.alive && d < p.r + o.r + 4) {
         o.dead = true;
         this._addXp(o.value);
         this.crystals += o.value;

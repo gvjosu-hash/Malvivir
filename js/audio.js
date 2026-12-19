@@ -173,6 +173,45 @@ export class Sfx {
     this._tone({ type: "triangle", f0: 700, f1: 300, dur: 0.22, vol: 0.08 });
   }
 
+  explosion() {
+    if (!this._ok("explosion", 70)) return;
+    this._noise({ dur: 0.5, vol: 0.6, filter: "lowpass", freq: 1400, freq1: 90 });
+    this._tone({ type: "sine", f0: 120, f1: 35, dur: 0.45, vol: 0.5 });
+  }
+
+  spit() {
+    if (!this._ok("spit", 90)) return;
+    this._noise({ dur: 0.16, vol: 0.25, filter: "bandpass", freq: 700, freq1: 1800, q: 3 });
+  }
+
+  splat() {
+    if (!this._ok("splat", 70)) return;
+    this._noise({ dur: 0.18, vol: 0.22, filter: "lowpass", freq: 900, freq1: 250 });
+  }
+
+  warn() {
+    if (!this._ok("warn", 160)) return;
+    this._tone({ type: "square", f0: 880, dur: 0.07, vol: 0.06 });
+    this._tone({ type: "square", f0: 880, dur: 0.07, vol: 0.06, delay: 0.11 });
+  }
+
+  charge() {
+    if (!this._ok("charge", 120)) return;
+    this._tone({ type: "sawtooth", f0: 90, f1: 260, dur: 0.3, vol: 0.18 });
+  }
+
+  roar() {
+    if (!this._ok("roar", 400)) return;
+    this._tone({ type: "sawtooth", f0: 110, f1: 55, dur: 0.9, vol: 0.25 });
+    this._noise({ dur: 0.8, vol: 0.3, filter: "bandpass", freq: 400, freq1: 150, q: 2 });
+  }
+
+  crate() {
+    if (!this._ok("crate", 100)) return;
+    this._noise({ dur: 0.12, vol: 0.3, filter: "bandpass", freq: 600, q: 2 });
+    [660, 880, 1320].forEach((f, i) => this._tone({ type: "triangle", f0: f, dur: 0.12, vol: 0.08, delay: 0.06 + i * 0.07 }));
+  }
+
   fail() {
     if (!this._ok("fail", 120)) return;
     this._tone({ type: "sawtooth", f0: 140, f1: 110, dur: 0.18, vol: 0.1 });

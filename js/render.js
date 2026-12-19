@@ -4,6 +4,8 @@
 // Todo son gráficos vectoriales generados por código: sin imágenes externas.
 import { TAU, clamp, hash2 } from "./utils.js";
 import { POOL_SQUASH } from "./world.js";
+import { SAW_R } from "./config.js";
+import { EVENTS } from "./events.js";
 
 const INK = "#1e1a1d";
 const PAPER = "#fff4dc";
@@ -298,6 +300,8 @@ export class Renderer {
     const playing = game.state !== "menu";
     const p = game.player;
     if (playing) {
+      this._drawPuddles(game.puddles, t);
+      this._drawTelegraphs(game, t);
       this._drawRange(game);
       this._drawOrbs(game.orbs, view);
       for (const z of game.zombies) if (this._visible(z, view, 80)) this._shadow(z.x, z.y + 1, z.r * 1.15, z.r * 0.45);
@@ -315,17 +319,22 @@ export class Renderer {
       for (const z of game.zombies) if (this._visible(z, view, 120)) list.push({ k: z.y, t: 1, o: z });
       if (p.alive) list.push({ k: p.y, t: 2, o: p });
       for (const c of game.corpses) if (this._visible(c, view, 120)) list.push({ k: c.y - 2, t: 3, o: c });
+      for (const c of game.crates) if (this._visible(c, view, 60)) list.push({ k: c.y, t: 4, o: c });
     }
     list.sort((a, b) => a.k - b.k);
     for (const it of list) {
       if (it.t === 0) this._drawProp(it.o, biome, t);
       else if (it.t === 1) this._drawZombie(it.o);
       else if (it.t === 2) this._drawPlayer(it.o, game, t);
-      else this._drawCorpse(it.o, t);
+      else if (it.t === 3) this._drawCorpse(it.o, t);
+      else this._drawCrate(it.o, t);
     }
 
     if (playing) {
       if (p.alive) this._drawAmmo(p);
+      if (p.alive && p.saws > 0) this._drawSaws(p, t);
+      this._drawProjectiles(game.hazards, t);
+      this._drawRings(game.rings);
       this._drawBullets(game.bullets);
       this._drawParticles(game.particles, view);
       this._drawPows(game.corpses, view);
@@ -339,8 +348,14 @@ export class Renderer {
     this._drawSky(biome);
     ctx.drawImage(this.vignette, 0, 0, W, H);
     this._drawFilm(t);
+    if (game.event === "fog" && game.state === "playing") this._drawFog(game, camX, camY);
     this._drawDamageOverlay(game);
     this._drawIris(game, camX, camY);
+    if (game.state === "playing") {
+      this._drawBossBar(game.boss);
+      this._drawEventChip(game);
+      this._drawOffscreenCrates(game, camX, camY);
+    }
     if (game.state === "playing" && this.input.isTouch) this._drawJoystick();
     if (game.state === "playing") this._drawBanner(game.banner);
     this._drawOffscreenBrutes(game, camX, camY);
@@ -1104,10 +1119,57 @@ export class Renderer {
     const dir = Math.cos(z.angle) >= 0 ? 1 : -1;
     const run = z.type === "runner";
     const ph = z.phase;
-    const hop = Math.abs(Math.sin(ph)) * (run ? 3 : 1.5) * s;
-    const sq = Math.sin(ph * 2) * (z.type === "brute" ? 0.05 : 0.04);
+    if (z.type === "boss") {
+      // El jefe se dibuja en vectorial (es uno solo y muy grande)
+      const busy = z.state !== "walk" && z.state !== "dash";
+      const shake = busy ? Math.sin(this.t * 60) * 2 : 0;
+      const sq = busy ? -0.06 : Math.sin(ph * 2) * 0.05;
+      const bs = Math.min(s, 2.7); // tamaño visual contenido
+      const flash = z.flash > 0 && Math.floor(this.t * 16) % 3 === 0;
+      this._toonSetup(z.x + shake, z.y - Math.abs(Math.sin(ph)) * 4, bs, dir, { sq, lean: z.state === "dash" ? 0.2 : 0.05 });
+      this._toonBody({ pal: flash ? FLASH_PAL : zombiePal(z), kind: "boss", ph, moving: z.state === "walk" || z.state === "dash", t: this.t });
+      ctx.restore();
+      return;
+    }
+    let hop = Math.abs(Math.sin(ph)) * (run ? 3 : 1.5) * s;
+    let sq = Math.sin(ph * 2) * (z.type === "brute" ? 0.05 : 0.04);
+    let flash = z.flash > 0;
+    if (z.type === "bloater" && z.state === "fuse") {
+      // se infla y parpadea antes de reventar
+      const k = 1 - z.stateT / 0.7;
+      sq = -0.15 * k;
+      hop = 0;
+      flash = flash || Math.floor(this.t * (8 + k * 16)) % 2 === 0;
+      ctx.save();
+      ctx.translate(z.x, z.y - z.r);
+      ctx.scale(1 + k * 0.35, 1 + k * 0.35);
+      ctx.translate(-z.x, -z.y + z.r);
+    } else if (z.type === "spitter" && z.state === "spit") {
+      sq = 0.12;
+      hop = 0;
+    } else if (z.type === "charger" && z.state === "aim") {
+      sq = -0.08;
+      hop = 0;
+      flash = flash || Math.floor(this.t * 14) % 2 === 0;
+    } else if (z.state === "stun") {
+      hop = 0;
+    }
+    this._drawZombieSprite(z, s, dir, hop, sq, flash);
+    if (z.type === "bloater" && z.state === "fuse") ctx.restore();
+    if (z.state === "stun") {
+      for (let i = 0; i < 3; i++) {
+        const a = this.t * 5 + (i * TAU) / 3;
+        this._burst(z.x + Math.cos(a) * 14, z.y - z.r * 3.6 + Math.sin(a) * 4, 2, 5, 5, a);
+        this._ink("#ffd84a", 1.4);
+      }
+    }
+  }
+
+  _drawZombieSprite(z, s, dir, hop, sq, flash) {
+    const ctx = this.ctx;
+    const ph = z.phase;
     const frame = Math.floor((((ph % SPR_CYCLE) + SPR_CYCLE) % SPR_CYCLE) / SPR_CYCLE * SPR_FRAMES);
-    const spr = this._zombieSprite(z, s, frame, z.flash > 0);
+    const spr = this._zombieSprite(z, s, frame, flash);
     ctx.save();
     ctx.translate(z.x, z.y - hop);
     ctx.scale(dir * (1 - sq * 0.6), 1 + sq);
@@ -1132,7 +1194,7 @@ export class Renderer {
     const main = this.ctx;
     this.ctx = g;
     const run = z.type === "runner";
-    g.rotate(run ? 0.22 : z.type === "brute" ? 0.04 : 0.08);
+    g.rotate(run ? 0.22 : z.type === "charger" ? 0.14 : z.type === "brute" || z.type === "bloater" ? 0.04 : 0.08);
     const ph = ((frame + 0.5) / SPR_FRAMES) * SPR_CYCLE;
     this._toonBody({ pal: flash ? FLASH_PAL : zombiePal(z), kind: z.type, ph, moving: true, t: 0, big: z.big });
     this.ctx = main;
@@ -1179,7 +1241,8 @@ export class Renderer {
     const ctx = this.ctx;
     const P = o.pal;
     const kind = o.kind;
-    const brute = kind === "brute";
+    // "brute" = cuerpo pesado (bruto, hinchado y jefe)
+    const brute = kind === "brute" || kind === "bloater" || kind === "boss";
     const runner = kind === "runner";
     const player = kind === "player";
     const ph = o.ph;
@@ -1227,9 +1290,12 @@ export class Renderer {
     leg(1, false);
 
     // ---------------- torso
+    if (kind === "spitter") this._spitterSack(P);
     if (player) this._playerTorso(P, o.t);
+    else if (kind === "bloater") this._bloaterTorso(P);
     else if (brute) this._bruteTorso(P);
     else this._zombieTorso(P, runner);
+    if (kind === "boss") this._bossSpikes(P);
 
     // Si apunta hacia arriba, el arma va detrás de la cabeza
     const gunBehind = player && !o.dead && Math.sin(o.aim) < -0.45;
@@ -1244,7 +1310,12 @@ export class Renderer {
     ctx.translate(headX, headY);
     ctx.rotate(tilt);
     if (player) this._playerHead(P, headR, o);
-    else this._zombieHead(P, headR, o, brute, headX, headY);
+    else {
+      this._zombieHead(P, headR, o, brute, headX, headY);
+      if (kind === "charger") this._bucketHelmet(headR);
+      if (kind === "spitter") this._spitterCheeks(P, headR);
+      if (kind === "boss") this._bossCrown(headR);
+    }
     ctx.restore();
 
     // ---------------- brazos delanteros y arma
@@ -1258,6 +1329,120 @@ export class Renderer {
       this._hose(3, shY + 1, hx * 0.55, shY + 9, hx, hy, armW);
       this._glove(hx, hy, gloveR * (brute ? 1.15 : 1), gloveCol, 0);
     }
+  }
+
+  /** Saco de ácido en la espalda del escupidor. */
+  _spitterSack(P) {
+    const ctx = this.ctx;
+    this._ellipse(-9, -30, 9, 11, -0.3);
+    this._ink("#9be33a", 2.6);
+    ctx.fillStyle = "#d6ff8a";
+    this._ellipse(-12, -34, 3, 2.4, -0.3);
+    ctx.fill();
+    ctx.fillStyle = INK;
+    for (const [x, y] of [[-6, -26], [-10, -24]]) {
+      ctx.beginPath();
+      ctx.arc(x, y, 1.3, 0, TAU);
+      ctx.fill();
+    }
+    void P;
+  }
+
+  _spitterCheeks(P, R) {
+    const ctx = this.ctx;
+    // mejillas hinchadas y baba verde
+    this._ellipse(R * 0.85, R * 0.35, R * 0.38, R * 0.32);
+    this._ink(P.skin, 1.8);
+    ctx.beginPath();
+    ctx.moveTo(R * 0.55, R * 0.75);
+    ctx.quadraticCurveTo(R * 0.6, R * 1.3, R * 0.45, R * 1.5);
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = "#9be33a";
+    ctx.stroke();
+  }
+
+  /** Cubo oxidado a modo de casco del embestidor. */
+  _bucketHelmet(R) {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    ctx.moveTo(-R * 1.05, -R * 0.15);
+    ctx.lineTo(-R * 0.8, -R * 1.35);
+    ctx.lineTo(R * 0.85, -R * 1.35);
+    ctx.lineTo(R * 1.1, -R * 0.15);
+    ctx.closePath();
+    this._ink("#9a9da6", 2.6);
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-R * 0.95, -R * 0.55);
+    ctx.lineTo(R * 1, -R * 0.55);
+    ctx.stroke();
+    ctx.fillStyle = "#b5603a";
+    this._ellipse(-R * 0.3, -R * 0.95, R * 0.22, R * 0.14);
+    ctx.fill();
+  }
+
+  /** Barriga enorme y llena de gas del hinchado. */
+  _bloaterTorso(P) {
+    const ctx = this.ctx;
+    this._ellipse(2, -27, 19, 18);
+    this._ink(P.shirt, 3);
+    ctx.save();
+    ctx.clip();
+    ctx.beginPath();
+    ctx.rect(-18, -46, 12, 40);
+    this._hatch(0.35);
+    ctx.restore();
+    // pústulas
+    for (const [x, y, rr] of [[8, -34, 3.4], [12, -22, 2.6], [-3, -18, 2.2], [3, -40, 2]]) {
+      this._ellipse(x, y, rr, rr);
+      this._ink("#e7f08a", 1.6);
+    }
+    // ombligo cosido
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-2, -28);
+    ctx.lineTo(6, -28);
+    for (let i = 0; i < 3; i++) {
+      ctx.moveTo(-1 + i * 3, -30);
+      ctx.lineTo(-1 + i * 3, -26);
+    }
+    ctx.stroke();
+  }
+
+  _bossSpikes(P) {
+    // pinchos de hueso en la espalda
+    const ctx = this.ctx;
+    for (const [x, y, a] of [[-12, -38, -2.4], [-15, -28, -2.8], [-13, -18, -3.1]]) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.moveTo(0, -3.5);
+      ctx.lineTo(11, 0);
+      ctx.lineTo(0, 3.5);
+      ctx.closePath();
+      this._ink("#efe6cf", 2);
+      ctx.restore();
+    }
+    void P;
+  }
+
+  _bossCrown(R) {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    ctx.moveTo(-R * 0.8, -R * 0.9);
+    ctx.lineTo(-R * 0.7, -R * 1.7);
+    ctx.lineTo(-R * 0.3, -R * 1.15);
+    ctx.lineTo(0, -R * 1.85);
+    ctx.lineTo(R * 0.3, -R * 1.15);
+    ctx.lineTo(R * 0.7, -R * 1.7);
+    ctx.lineTo(R * 0.8, -R * 0.9);
+    ctx.closePath();
+    this._ink("#f2c94c", 2.2);
+    ctx.fillStyle = "#e2483d";
+    this._ellipse(0, -R * 1.1, R * 0.14, R * 0.14);
+    ctx.fill();
   }
 
   _playerTorso(P, t) {
@@ -1643,6 +1828,327 @@ export class Renderer {
     }
   }
 
+  // ----------------------------------------------- peligros y extras
+  _drawPuddles(puddles, t) {
+    const ctx = this.ctx;
+    for (const pd of puddles) {
+      const grow = Math.min(1, pd.t / 0.2);
+      const fade = Math.min(1, (pd.life - pd.t) / 0.6);
+      const r = pd.r * grow;
+      ctx.globalAlpha = fade;
+      if (pd.kind === "acid") {
+        ctx.beginPath();
+        for (let i = 0; i <= 10; i++) {
+          const a = (i / 10) * TAU;
+          const w = 1 + Math.sin(i * 2.3 + pd.x) * 0.12 + Math.sin(t * 3 + i) * 0.03;
+          const x = pd.x + Math.cos(a) * r * w, y = pd.y + Math.sin(a) * r * 0.62 * w;
+          if (i) ctx.lineTo(x, y);
+          else ctx.moveTo(x, y);
+        }
+        ctx.closePath();
+        this._ink("#7fd63a", 2.6);
+        ctx.fillStyle = "#c9ff7a";
+        this._ellipse(pd.x - r * 0.25, pd.y - r * 0.15, r * 0.3, r * 0.12);
+        ctx.fill();
+        const ph = (t * 1.5 + pd.x * 0.01) % 1;
+        this._ellipse(pd.x + r * 0.3, pd.y + r * 0.05, 3 + ph * 4, (3 + ph * 4) * 0.8);
+        this._ink("#c9ff7a", 1.4);
+      } else {
+        // fuego del molotov
+        ctx.globalAlpha = fade * 0.35;
+        ctx.fillStyle = "#ff8a2a";
+        this._ellipse(pd.x, pd.y, r * 1.1, r * 0.66);
+        ctx.fill();
+        ctx.globalAlpha = fade;
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * TAU + pd.x;
+          const fx = pd.x + Math.cos(a) * r * 0.55, fy = pd.y + Math.sin(a) * r * 0.33;
+          const h = (14 + Math.sin(t * 16 + i * 2) * 6) * grow;
+          ctx.beginPath();
+          ctx.moveTo(fx - 7, fy);
+          ctx.quadraticCurveTo(fx - 6, fy - h * 0.6, fx, fy - h);
+          ctx.quadraticCurveTo(fx + 6, fy - h * 0.6, fx + 7, fy);
+          ctx.closePath();
+          this._ink(i % 2 ? "#ffc93d" : "#f2602a", 2);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  /** Avisos en el suelo: dónde caerá el ácido, las bombas o el golpe del jefe, y hacia dónde embisten. */
+  _drawTelegraphs(game, t) {
+    const ctx = this.ctx;
+    for (const h of game.hazards) {
+      if (h.kind === "molotov") continue;
+      const k = Math.min(1, h.t / h.dur);
+      const col = h.kind === "glob" ? "#7fd63a" : h.kind === "slam" ? "#c97a3a" : "#e2483d";
+      const ry = h.r * 0.62;
+      ctx.globalAlpha = 0.18 + k * 0.12;
+      ctx.fillStyle = col;
+      this._ellipse(h.x, h.y, h.r, ry);
+      ctx.fill();
+      ctx.globalAlpha = 0.45;
+      this._ellipse(h.x, h.y, h.r * k, ry * k);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.setLineDash([10, 8]);
+      ctx.lineDashOffset = -t * 30;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = INK;
+      this._ellipse(h.x, h.y, h.r, ry);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineDashOffset = 0;
+    }
+    // Trayectoria de las embestidas
+    for (const z of game.zombies) {
+      const aiming = (z.type === "charger" && z.state === "aim") || (z.type === "boss" && z.state === "charge");
+      if (!aiming) continue;
+      const len = z.type === "boss" ? 430 : 330;
+      ctx.save();
+      ctx.translate(z.x, z.y);
+      ctx.rotate(z.dashA);
+      ctx.globalAlpha = 0.25 + Math.abs(Math.sin(t * 12)) * 0.2;
+      ctx.fillStyle = "#e2483d";
+      ctx.beginPath();
+      ctx.moveTo(0, -z.r);
+      ctx.lineTo(len - 30, -z.r);
+      ctx.lineTo(len - 30, -z.r - 12);
+      ctx.lineTo(len, 0);
+      ctx.lineTo(len - 30, z.r + 12);
+      ctx.lineTo(len - 30, z.r);
+      ctx.lineTo(0, z.r);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.setLineDash([12, 8]);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+  }
+
+  /** Lo que va por el aire: bolas de ácido, molotovs y bombas. */
+  _drawProjectiles(hazards, t) {
+    const ctx = this.ctx;
+    for (const h of hazards) {
+      const k = Math.min(1, h.t / h.dur);
+      if (h.kind === "glob" || h.kind === "molotov") {
+        const x = h.sx + (h.x - h.sx) * k;
+        const y = h.sy + (h.y - h.sy) * k - Math.sin(k * Math.PI) * 130 - 20 * (1 - k);
+        if (h.kind === "glob") {
+          this._ellipse(x, y, 8, 7);
+          this._ink("#9be33a", 2.4);
+          ctx.fillStyle = "#e6ffb0";
+          this._ellipse(x - 2.5, y - 2.5, 2.4, 2);
+          ctx.fill();
+        } else {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(t * 14);
+          ctx.beginPath();
+          ctx.rect(-4, -9, 8, 13);
+          this._ink("#6fa86a", 2);
+          ctx.beginPath();
+          ctx.rect(-2, -14, 4, 5);
+          this._ink("#efe6cf", 1.6);
+          this._burst(0, -16, 2, 5, 5, t * 20);
+          this._ink("#ffc93d", 1.4);
+          ctx.restore();
+        }
+      } else if (h.kind === "shell") {
+        // bomba de dibujo animado cayendo
+        const y = h.y - (1 - k) * 420;
+        if (k < 0.15) continue;
+        ctx.save();
+        ctx.translate(h.x, y - 14);
+        ctx.beginPath();
+        ctx.moveTo(-5, -14);
+        ctx.lineTo(-10, -26);
+        ctx.lineTo(10, -26);
+        ctx.lineTo(5, -14);
+        ctx.closePath();
+        this._ink("#5a6270", 2.2);
+        this._ellipse(0, 0, 10, 15);
+        this._ink("#3d4250", 2.6);
+        ctx.fillStyle = "#ffffff";
+        this._ellipse(-4, -5, 2.4, 4);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  _drawRings(rings) {
+    const ctx = this.ctx;
+    for (const rg of rings) {
+      const k = rg.t / rg.life;
+      const r = rg.r * (0.3 + 0.7 * Math.sqrt(k));
+      ctx.globalAlpha = 1 - k;
+      ctx.lineWidth = 9 * (1 - k) + 2;
+      ctx.strokeStyle = INK;
+      this._ellipse(rg.x, rg.y, r, r * 0.62);
+      ctx.stroke();
+      ctx.lineWidth = 5 * (1 - k) + 1;
+      ctx.strokeStyle = rg.color;
+      ctx.stroke();
+      if (rg.pow && k < 0.8) {
+        const pop = 0.7 + Math.min(1, k * 5) * 0.5;
+        ctx.save();
+        ctx.translate(rg.x, rg.y - 40);
+        ctx.scale(pop, pop);
+        this._burst(0, 0, 22, 38, 12, rg.x);
+        this._ink("#ffd84a", 3);
+        ctx.font = `900 18px ${FONT}`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.lineWidth = 4;
+        ctx.strokeText("¡BUM!", 0, 1);
+        ctx.fillStyle = "#e2483d";
+        ctx.fillText("¡BUM!", 0, 1);
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  _drawSaws(p, t) {
+    const ctx = this.ctx;
+    for (let i = 0; i < p.saws; i++) {
+      const a = t * 3.4 + (i / p.saws) * TAU;
+      const x = p.x + Math.cos(a) * SAW_R, y = p.y + Math.sin(a) * SAW_R * 0.75 - 16;
+      this._shadow(x, p.y + Math.sin(a) * SAW_R * 0.75 + 4, 11, 4, 0.7);
+      this._burst(x, y, 9, 13, 10, t * 18);
+      this._ink("#c7ccd6", 2.2);
+      this._ellipse(x, y, 3.5, 3.5);
+      this._ink("#e2483d", 1.6);
+    }
+  }
+
+  _drawCrate(c, t) {
+    const ctx = this.ctx;
+    if (c.life < 4 && Math.floor(c.t * 8) % 2 === 0) return; // parpadea antes de desaparecer
+    const bob = Math.abs(Math.sin(t * 4)) * 4;
+    this._shadow(c.x, c.y + 2, 22, 8);
+    // haz de luz para encontrarla
+    ctx.globalAlpha = 0.18;
+    ctx.fillStyle = "#ffe98a";
+    ctx.beginPath();
+    ctx.moveTo(c.x - 16, c.y - 10);
+    ctx.lineTo(c.x - 8, c.y - 150);
+    ctx.lineTo(c.x + 8, c.y - 150);
+    ctx.lineTo(c.x + 16, c.y - 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.save();
+    ctx.translate(c.x, c.y - bob);
+    ctx.beginPath();
+    ctx.rect(-18, -32, 36, 30);
+    this._ink("#c8893f", 3);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-18, -32);
+    ctx.lineTo(18, -2);
+    ctx.moveTo(18, -32);
+    ctx.lineTo(-18, -2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.rect(-8, -24, 16, 14);
+    this._ink("#fff4dc", 2);
+    ctx.fillStyle = "#e2483d";
+    ctx.fillRect(-2, -22, 4, 10);
+    ctx.fillRect(-6, -18.5, 12, 3);
+    ctx.restore();
+  }
+
+  _drawFog(game, camX, camY) {
+    const ctx = this.ctx;
+    const { W, H, zoom } = this;
+    const p = game.player;
+    const cx = (p.x - camX) * zoom + W / 2, cy = (p.y - 20 - camY) * zoom + H / 2;
+    const g = ctx.createRadialGradient(cx, cy, 150 * zoom, cx, cy, 380 * zoom);
+    g.addColorStop(0, "rgba(70,90,40,0)");
+    g.addColorStop(0.6, "rgba(60,78,36,0.7)");
+    g.addColorStop(1, "rgba(45,58,28,0.94)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  _drawBossBar(boss) {
+    if (!boss || boss.dead) return;
+    const ctx = this.ctx;
+    const w = Math.min(this.W * 0.62, 460), h = 16;
+    const x = (this.W - w) / 2, y = this.W < 600 ? 140 : 78;
+    ctx.save();
+    ctx.font = `900 15px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = INK;
+    ctx.strokeText(boss.name, this.W / 2, y - 4);
+    ctx.fillStyle = "#ffd84a";
+    ctx.fillText(boss.name, this.W / 2, y - 4);
+    ctx.fillStyle = INK;
+    ctx.fillRect(x + 3, y + 3, w, h);
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    this._ink(PAPER, 3);
+    ctx.fillStyle = "#e2483d";
+    ctx.fillRect(x + 2, y + 2, (w - 4) * Math.max(0, boss.hp / boss.maxHp), h - 4);
+    ctx.restore();
+  }
+
+  _drawEventChip(game) {
+    const ev = game.event && EVENTS[game.event];
+    if (!ev) return;
+    const ctx = this.ctx;
+    const y = (this.W < 600 ? 140 : 78) + (game.boss ? 34 : 0);
+    ctx.save();
+    ctx.font = `900 13px ${FONT}`;
+    const w = ctx.measureText(ev.name).width + 24;
+    const x = this.W / 2 - w / 2;
+    ctx.fillStyle = INK;
+    ctx.fillRect(x + 3, y + 3, w, 24);
+    ctx.beginPath();
+    ctx.rect(x, y, w, 24);
+    this._ink(ev.color, 2.5);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = INK;
+    ctx.strokeText(ev.name, this.W / 2, y + 12.5);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(ev.name, this.W / 2, y + 12.5);
+    ctx.restore();
+  }
+
+  _drawOffscreenCrates(game, camX, camY) {
+    const ctx = this.ctx;
+    const { W, H, zoom } = this;
+    for (const c of game.crates) {
+      const sx = (c.x - camX) * zoom + W / 2;
+      const sy = (c.y - camY) * zoom + H / 2;
+      if (sx > 0 && sx < W && sy > 0 && sy < H) continue;
+      const a = Math.atan2(sy - H / 2, sx - W / 2);
+      const m = 40;
+      ctx.save();
+      ctx.translate(clamp(sx, m, W - m), clamp(sy, m + 60, H - m));
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.moveTo(16, 0);
+      ctx.lineTo(-8, -12);
+      ctx.lineTo(-8, 12);
+      ctx.closePath();
+      this._ink("#ffd84a", 3);
+      ctx.restore();
+    }
+  }
+
   // ------------------------------------------------------------- efectos
   _drawAmmo(p) {
     const ctx = this.ctx;
@@ -1688,6 +2194,7 @@ export class Renderer {
     const ctx = this.ctx;
     for (const o of orbs) {
       if (!this._visible(o, v, 30)) continue;
+      if (!o.magnet && o.life < 3 && Math.floor(o.t * 8) % 2 === 0) continue; // a punto de desaparecer
       const bob = Math.sin(o.t * 4) * 3;
       const r = o.r * 1.25;
       this._shadow(o.x, o.y + 2, r * 0.8, r * 0.3, 0.7);
@@ -1814,7 +2321,7 @@ export class Renderer {
     if (!z || z.dead || !p.alive || game.state !== "playing") return;
     const ctx = this.ctx;
     const t = game.clock;
-    const s = z.r / ZS;
+    const s = Math.min(z.r / ZS, 2.7);
     const R = 14 * s + 9 + Math.sin(t * 9) * 2;
     ctx.save();
     ctx.translate(z.x, z.y - 26 * s);

@@ -59,6 +59,21 @@ El mundo es infinito y se genera por celdas a partir de una semilla distinta en 
 
 Los objetos altos bloquean el paso y las balas, y el auto-apuntado solo fija zombis que estén a la vista. Los charcos también cortan el paso, pero las balas pasan por encima.
 
+## Zombis, jefes y eventos
+
+Quedarse quieto disparando ya no es una estrategia: varios enemigos y peligros obligan a moverse.
+
+- **Caminante, Corredor y Bruto:** los de siempre.
+- **Escupidor** (desde la oleada 5): se mantiene a distancia y lanza ácido al punto donde *vas a estar*. Deja un charco que quema.
+- **Hinchado** (desde la 7): se acerca, se infla parpadeando y **explota**. Hace daño también a otros zombis.
+- **Embestidor** (desde la 9): apunta (verás una flecha roja) y carga en línea recta. Esquívalo y se queda aturdido.
+- **Jefe** (oleadas 10, 20, 30…): tiene barra de vida y nombre, y alterna pisotón, vómito, invocación y embestida. Las zonas de impacto se marcan antes en el suelo. Se enfurece por debajo del 50 % de vida.
+- **Eventos de oleada** (desde la 4, al azar): Bombardeo, Niebla tóxica, Luna de sangre, Estampida, Emboscada y Lluvia de suministros. Los más duros dan más recompensa.
+- **Cajas de suministros:** aparecen lejos (una flecha amarilla indica dónde) y duran poco. Dan cristales y a veces un refresco o curación.
+- **Los orbes caducan** a los 13 s: hay que ir a por ellos.
+- **Dificultad adaptativa:** si tu poder de fuego supera con mucho lo esperado para la oleada, los zombis ganan algo más de vida.
+- **Nuevas cartas:** *Sierras orbitales* (giran a tu alrededor) y *Cóctel molotov* (lanza fuego a los grupos).
+
 ## Estructura
 
 ```
@@ -68,6 +83,7 @@ js/main.js        Arranque, bucle principal y conexión con la interfaz (DOM)
 js/game.js        Lógica: oleadas, combate, auto-apuntado, XP, niveles y game feel
 js/entities.js    Jugador, zombis, balas, orbes, partículas, textos y manchas
 js/config.js      Balance: estadísticas, tipos de zombi y escalado de oleadas
+js/events.js      Eventos aleatorios de oleada y nombres de jefes
 js/upgrades.js    Cartas de mejora al subir de nivel
 js/shop.js        Objetos de la tiendita, precios y monedas
 js/sodas.js       Refrescos (potenciadores temporales) y su icono de lata en SVG
