@@ -105,31 +105,42 @@ button { font-family: inherit; color: inherit; border: none; background: none; c
 .bar.xp .fill { background: linear-gradient(180deg, #8ff0dc 0 45%, var(--teal) 45% 100%); width: 0; }
 @keyframes pulse { from { filter: brightness(1); } to { filter: brightness(1.35); } }
 
-.hud-right {
+.hud-pill {
   position: absolute;
-  top: calc(10px + var(--safe-t));
-  right: calc(64px + var(--safe-r));
+  top: calc(12px + var(--safe-t));
+  left: 50%;
+  transform: translateX(-50%) rotate(-0.6deg);
   display: flex;
-  gap: 6px;
+  align-items: center;
+  background: var(--dots), var(--paper);
+  border: var(--line);
+  border-radius: 999px;
+  box-shadow: 3px 3px 0 var(--ink);
+  padding: 2px 6px;
+  white-space: nowrap;
 }
 .stat {
-  background: var(--paper);
-  border: var(--line);
-  border-radius: 8px;
-  padding: 2px 9px;
-  min-width: 64px;
-  text-align: center;
-  box-shadow: 3px 3px 0 var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  line-height: 1;
 }
-.stat small { display: block; font-size: 9px; letter-spacing: 1.5px; color: var(--muted); font-weight: 900; }
-.stat b { font-family: var(--display); font-size: 16px; font-variant-numeric: tabular-nums; }
-.stat.crystal { background: #c9fff3; }
+.stat + .stat { border-left: 2px dashed rgba(30, 26, 29, 0.35); }
+.stat svg { width: 17px; height: 17px; fill: var(--ink-2); stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; flex-shrink: 0; }
+.stat.wave svg { fill: var(--red); }
+.stat svg .h { fill: var(--paper); stroke: none; }
+.stat svg .l { fill: none; stroke-width: 1.1; }
+.stat b { font-family: var(--display); font-size: 15px; font-variant-numeric: tabular-nums; }
+.stat.crystal svg { fill: #6fe6d2; }
 .stat.crystal b { color: var(--teal-d); }
 
-@media (max-width: 560px) {
-  .hud-right { top: calc(66px + var(--safe-t)); right: calc(10px + var(--safe-r)); flex-direction: column; gap: 5px; }
-  .stat { padding: 1px 7px; min-width: 62px; }
-  .stat b { font-size: 13px; }
+/* En móvil la pastilla va debajo de las barras, a la izquierda, y deja libre el lado derecho */
+@media (max-width: 700px) {
+  .hud-pill { top: calc(66px + var(--safe-t)); left: calc(10px + var(--safe-l)); transform: rotate(-0.6deg); padding: 1px 3px; }
+  .stat { padding: 2px 6px; gap: 3px; }
+  .stat svg { width: 14px; height: 14px; }
+  .stat b { font-size: 12px; }
 }
 
 /* ---------- Botón de silencio ---------- */
@@ -179,14 +190,30 @@ button { font-family: inherit; color: inherit; border: none; background: none; c
 }
 #btn-fire svg { width: 48%; height: 48%; filter: drop-shadow(2px 2px 0 var(--ink)); }
 #btn-fire.active { transform: translateY(5px) scale(0.96); box-shadow: 0 1px 0 var(--ink); }
+/* Semitransparente cuando no se pulsa, para no tapar zombis que vengan por abajo */
+#btn-fire:not(.active) { opacity: 0.85; }
+#btn-fire.reloading { opacity: 1; }
+/* Anillo discontinuo que gira mientras recarga */
+#btn-fire::after {
+  content: "";
+  position: absolute;
+  inset: -20px;
+  border-radius: 50%;
+  border: 3px dashed var(--ink);
+  opacity: 0;
+  pointer-events: none;
+}
+#btn-fire.reloading::after { opacity: 0.7; animation: spin 1.1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 #btn-fire::before {
   content: "";
   position: absolute;
   inset: -13px;
   border-radius: 50%;
-  background: conic-gradient(var(--yellow) calc(var(--rl) * 1turn), rgba(30, 26, 29, 0.35) 0);
-  -webkit-mask: radial-gradient(circle, transparent 59px, #000 60px);
-  mask: radial-gradient(circle, transparent 59px, #000 60px);
+  background: conic-gradient(var(--yellow) calc(var(--rl) * 1turn), rgba(30, 26, 29, 0.6) 0);
+  -webkit-mask: radial-gradient(circle, transparent 57px, #000 58px);
+  mask: radial-gradient(circle, transparent 57px, #000 58px);
+  filter: drop-shadow(0 0 1.5px var(--ink));
   opacity: 0;
   transition: opacity 0.1s;
   pointer-events: none;
@@ -216,8 +243,8 @@ button { font-family: inherit; color: inherit; border: none; background: none; c
 @media (max-height: 420px) {
   #btn-fire { width: 84px; height: 84px; right: calc(20px + var(--safe-r)); bottom: calc(24px + var(--safe-b)); }
   #btn-fire::before {
-    -webkit-mask: radial-gradient(circle, transparent 51px, #000 52px);
-    mask: radial-gradient(circle, transparent 51px, #000 52px);
+    -webkit-mask: radial-gradient(circle, transparent 49px, #000 50px);
+    mask: radial-gradient(circle, transparent 49px, #000 50px);
   }
   #btn-fire .ammo { bottom: auto; top: -30px; }
 }
@@ -351,6 +378,32 @@ kbd {
   overflow-y: auto;
   touch-action: pan-y;
 }
+/* Semitonos de serigrafía: puntos grandes que se desvanecen desde las esquinas */
+.screen::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(30, 26, 29, 0.5) 2.4px, transparent 2.9px) 0 0 / 11px 11px;
+  -webkit-mask: radial-gradient(ellipse at 50% 42%, transparent 38%, #000 100%);
+  mask: radial-gradient(ellipse at 50% 42%, transparent 38%, #000 100%);
+  opacity: 0.55;
+}
+/* Grano de papel periódico viejo */
+.screen::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .35 0 0 0 0 .25 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  mix-blend-mode: multiply;
+  opacity: 0.35;
+}
+.screen > * { position: relative; z-index: 1; }
+#screen-start::before {
+  background: radial-gradient(circle, rgba(30, 26, 29, 0.55) 3.2px, transparent 3.8px) 0 0 / 13px 13px;
+  opacity: 0.6;
+}
 .panel { text-align: center; max-width: 520px; width: 100%; animation: rise 0.4s ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(18px) rotate(-1deg); } to { opacity: 1; transform: none; } }
 
@@ -463,6 +516,19 @@ kbd {
 .card:nth-child(3) { animation-delay: 0.14s; }
 .card:hover, .card:focus-visible { transform: translateY(-5px) rotate(-1deg); outline: none; }
 .card:active { transform: translate(4px, 4px); box-shadow: 2px 2px 0 var(--ink); }
+/* Trama de semitonos del color de la carta en la parte de abajo */
+.card { position: relative; overflow: hidden; }
+.card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle, var(--accent) 2.2px, transparent 2.7px) 0 0 / 9px 9px;
+  -webkit-mask: linear-gradient(to top, #000 0%, rgba(0, 0, 0, 0.45) 22%, transparent 45%);
+  mask: linear-gradient(to top, #000 0%, rgba(0, 0, 0, 0.45) 22%, transparent 45%);
+  opacity: 0.75;
+}
+.card > * { position: relative; z-index: 1; }
 @keyframes cardIn { from { opacity: 0; transform: translateY(30px) scale(0.9) rotate(4deg); } to { opacity: 1; transform: none; } }
 .card .ico {
   width: 64px;

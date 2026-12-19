@@ -59,6 +59,10 @@ El mundo es infinito y se genera por celdas a partir de una semilla distinta en 
 
 Los objetos altos bloquean el paso y las balas, y el auto-apuntado solo fija zombis que estén a la vista. Los charcos también cortan el paso, pero las balas pasan por encima.
 
+## Hora del día
+
+Dentro de cada zona la luz cambia con las oleadas: **amanecer** (1-2, pálido), **mediodía** (3-4), **atardecer** (5-7, naranja) y **anochecer** (8-10, morado, con un halo de luz alrededor del jugador; el jefe llega de noche). El suelo está algo desaturado y con los detalles suaves para que el jugador, los zombis, los cristales y las balas resalten.
+
 ## Zombis, jefes y eventos
 
 Quedarse quieto disparando ya no es una estrategia: varios enemigos y peligros obligan a moverse.

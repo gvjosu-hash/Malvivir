@@ -25,6 +25,10 @@ const KINDS = {
   deadtree: { r: 16, tall: true },
   skullrock: { r: 36, tall: true, vary: 10 },
   girder: { r: 38, tall: true },
+  cone: { r: 11, tall: true },
+  trashbag: { r: 17, tall: true, vary: 6 },
+  newsstand: { r: 24, tall: true },
+  sign: { r: 22, tall: true },
   puddle: { r: 52, tall: false, vary: 30, pool: true },
   pool: { r: 52, tall: false, vary: 34, pool: true },
 };

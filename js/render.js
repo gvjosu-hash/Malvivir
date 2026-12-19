@@ -23,6 +23,18 @@ const PLAYER_S = 1.24;
 const ZS = 11.8; // radio de colisión -> escala visual de zombis
 const BULLET_Z = 26; // altura de vuelo de las balas
 const FONT = `"Arial Black", "Segoe UI Black", Impact, "Segoe UI", Roboto, sans-serif`;
+// Hora del día según la oleada dentro de cada zona (10 oleadas):
+// amanecer (1-2), día (3-4), tarde (5-7) y noche (8-10, el jefe llega de noche).
+export const DAYTIME = [
+  { id: "dawn", name: "AMANECER" },
+  { id: "day", name: "MEDIODÍA" },
+  { id: "dusk", name: "ATARDECER" },
+  { id: "night", name: "ANOCHECER" },
+];
+export function daytimeForWave(wave) {
+  const pos = (Math.max(1, wave) - 1) % 10;
+  return pos < 2 ? 0 : pos < 4 ? 1 : pos < 7 ? 2 : 3;
+}
 const POW_WORDS = ["¡PAF!", "¡ZAS!", "¡PUM!", "¡CRAC!", "¡ÑAC!"];
 
 // Paletas de personajes
@@ -62,6 +74,8 @@ export class Renderer {
     this.props = [];
     this.sortList = [];
     this.t = 0;
+    this.lightW = [1, 0, 0, 0]; // mezcla suave entre horas del día
+    this.lastT = 0;
     this._buildPatterns();
     this.resize();
   }
@@ -163,12 +177,14 @@ export class Renderer {
   _shadow(x, y, rx, ry, alpha = 1) {
     const ctx = this.ctx;
     const a0 = ctx.globalAlpha;
-    ctx.globalAlpha = 0.18 * alpha;
+    // sombra dura desplazada + trama de puntos algo descuadrada, como en serigrafía
+    ctx.globalAlpha = 0.2 * alpha;
     ctx.fillStyle = INK;
-    this._ellipse(x, y, rx, ry);
+    this._ellipse(x + rx * 0.12, y + ry * 0.12, rx, ry);
     ctx.fill();
-    ctx.globalAlpha = 0.4 * alpha;
+    ctx.globalAlpha = 0.55 * alpha;
     ctx.fillStyle = this.dots;
+    this._ellipse(x + rx * 0.2, y + ry * 0.2, rx * 1.04, ry * 1.04);
     ctx.fill();
     ctx.globalAlpha = a0;
   }
@@ -344,6 +360,7 @@ export class Renderer {
     ctx.restore();
 
     // ---- Pantalla
+    this._drawLighting(game, camX, camY, t);
     this._drawAmbient(biome, camX, camY, t);
     this._drawSky(biome);
     ctx.drawImage(this.vignette, 0, 0, W, H);
@@ -420,7 +437,10 @@ export class Renderer {
       }
     }
     this._drawRoads(v, b);
-    // Detalles: grietas, piedrecitas, hierbajos, tramas y basura
+    // Detalles: grietas, piedrecitas, hierbajos, tramas y basura.
+    // Van atenuados para que el suelo se lea "plano" y los personajes resalten encima.
+    const DA = 0.58;
+    ctx.globalAlpha = DA;
     for (let ty = ty0; ty <= ty1; ty++) {
       for (let tx = tx0; tx <= tx1; tx++) {
         const h = (n) => hash2(tx, ty, seed + 20 + n);
@@ -440,11 +460,23 @@ export class Renderer {
           ctx.fillStyle = this.dots;
           this._ellipse(x + h(21) * TILE, y + h(22) * TILE, 30 + h(23) * 30, 16 + h(24) * 14);
           ctx.fill();
-          ctx.globalAlpha = 1;
+          ctx.globalAlpha = DA;
         }
-        if (h(25) < 0.1) this._junk(x + h(26) * TILE, y + h(27) * TILE, h(28), b);
+        if (h(25) < 0.1) {
+          ctx.globalAlpha = 0.85;
+          this._junk(x + h(26) * TILE, y + h(27) * TILE, h(28), b);
+          ctx.globalAlpha = DA;
+        }
       }
     }
+    ctx.globalAlpha = 1;
+    // Desaturar un poco todo el bloque (~15 %): el color vivo queda para lo que se puede tocar
+    ctx.globalCompositeOperation = "saturation";
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = "#808080";
+    ctx.fillRect(v.x0 - CHUNK_PAD, v.y0 - CHUNK_PAD, CHUNK + CHUNK_PAD * 2, CHUNK + CHUNK_PAD * 2);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
   }
 
   _roadStrip(x, y, w, h, b, vertical, v) {
@@ -557,7 +589,21 @@ export class Renderer {
   _junk(x, y, r, b) {
     const ctx = this.ctx;
     if (b.id === "city") {
-      if (r < 0.5) {
+      if (r < 0.22) {
+        // tapa de alcantarilla
+        this._ellipse(x, y, 17, 11);
+        this._ink("#5d5853", 2.4);
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        for (let i = -2; i <= 2; i++) {
+          ctx.moveTo(x - 12 + Math.abs(i), y + i * 3.4);
+          ctx.lineTo(x + 12 - Math.abs(i), y + i * 3.4);
+        }
+        ctx.stroke();
+      } else if (r < 0.36) {
+        this._tinCan(x, y, r * 20);
+        this._tinCan(x + 13, y + 6, r * 31);
+      } else if (r < 0.6) {
         this._ellipse(x, y, 13, 7);
         this._ink("#2b2628", 2.4);
         this._ellipse(x, y - 1, 5, 2.6);
@@ -716,6 +762,10 @@ export class Renderer {
       case "deadtree": this._deadtree(o, t); break;
       case "skullrock": this._skullrock(o, b); break;
       case "girder": this._girder(o); break;
+      case "cone": this._cone(o); break;
+      case "trashbag": this._trashbag(o, b); break;
+      case "newsstand": this._newsstand(o, b); break;
+      case "sign": this._shopSign(o, b, t); break;
       default: this._rubble(o, b);
     }
     ctx.restore();
@@ -796,6 +846,212 @@ export class Renderer {
         ctx.globalAlpha = 1;
       }
     }
+  }
+
+  /** Cono de tránsito (a veces volcado). */
+  _cone(o) {
+    const ctx = this.ctx;
+    const r = o.r;
+    if (o.rot < 0.35) {
+      // tumbado
+      ctx.save();
+      ctx.rotate(o.rot < 0.17 ? -1.35 : 1.35);
+      ctx.translate(r * 1.2 * (o.rot < 0.17 ? 1 : -1), -r * 0.2);
+    }
+    ctx.beginPath();
+    ctx.rect(-r * 1.15, -r * 0.45, r * 2.3, r * 0.55);
+    this._ink("#d9572e", 2.6);
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.75, -r * 0.45);
+    ctx.lineTo(-r * 0.18, -r * 2.6);
+    ctx.quadraticCurveTo(0, -r * 2.8, r * 0.18, -r * 2.6);
+    ctx.lineTo(r * 0.75, -r * 0.45);
+    ctx.closePath();
+    this._ink("#f26a35", 2.8);
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = "#fff4dc";
+    ctx.fillRect(-r, -r * 1.75, r * 2, r * 0.42);
+    ctx.beginPath();
+    ctx.rect(0, -r * 2.8, r, r * 2.4);
+    this._hatch(0.35);
+    ctx.restore();
+    if (o.rot < 0.35) ctx.restore();
+  }
+
+  /** Bolsa de basura negra atada, con una lata asomando. */
+  _trashbag(o, b) {
+    const ctx = this.ctx;
+    const r = o.r;
+    const lean = (o.rot - 0.5) * 0.3;
+    ctx.save();
+    ctx.rotate(lean);
+    ctx.beginPath();
+    ctx.moveTo(-r, -r * 0.2);
+    ctx.bezierCurveTo(-r * 1.25, -r * 1.3, -r * 0.4, -r * 1.75, -r * 0.12, -r * 1.55);
+    ctx.lineTo(0, -r * 1.85);
+    ctx.lineTo(r * 0.14, -r * 1.55);
+    ctx.bezierCurveTo(r * 0.5, -r * 1.75, r * 1.3, -r * 1.2, r, -r * 0.2);
+    ctx.quadraticCurveTo(0, r * 0.25, -r, -r * 0.2);
+    ctx.closePath();
+    this._ink(b.id === "toxic" ? "#3f4a34" : "#3a3540", 3);
+    ctx.save();
+    ctx.clip();
+    ctx.beginPath();
+    ctx.rect(0, -r * 2, r * 1.4, r * 2.2);
+    this._hatch(0.4);
+    ctx.restore();
+    // brillo de plástico
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.6, -r * 0.6);
+    ctx.quadraticCurveTo(-r * 0.62, -r * 1.05, -r * 0.35, -r * 1.25);
+    ctx.stroke();
+    // nudo
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.12, -r * 1.55);
+    ctx.quadraticCurveTo(-r * 0.45, -r * 2.15, -r * 0.05, -r * 2.05);
+    ctx.moveTo(r * 0.12, -r * 1.55);
+    ctx.quadraticCurveTo(r * 0.5, -r * 2.2, r * 0.1, -r * 2.05);
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.restore();
+    // lata tirada al lado
+    if (o.color < 0.6) this._tinCan(r * 1.15, -2, o.color * 9);
+  }
+
+  /** Bote de lámina abollado (también se usa como basura del suelo). */
+  _tinCan(x, y, rot) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.beginPath();
+    ctx.rect(-7, -4.5, 14, 9);
+    this._ink("#b9bec4", 2);
+    ctx.fillStyle = "#e2483d";
+    ctx.fillRect(-3, -4.5, 6, 9);
+    this._ellipse(7, 0, 2.6, 4.5);
+    this._ink("#dde1e5", 1.8);
+    ctx.restore();
+  }
+
+  /** Puesto de periódicos volcado: caja de lámina y periódicos esparcidos. */
+  _newsstand(o, b) {
+    const ctx = this.ctx;
+    const r = o.r;
+    const flip = o.rot < 0.5 ? 1 : -1;
+    ctx.scale(flip, 1);
+    // periódicos por el suelo
+    for (let i = 0; i < 3; i++) {
+      const px = -r * 0.9 + i * r * 0.75, py = 2 + (i % 2) * 5;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(-0.4 + i * 0.5);
+      ctx.beginPath();
+      ctx.rect(-10, -6, 20, 12);
+      this._ink("#efe6cf", 1.8);
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(-6, -2);
+      ctx.lineTo(6, -2);
+      ctx.moveTo(-6, 2);
+      ctx.lineTo(3, 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    // caja tumbada (vista de lado, inclinada)
+    ctx.save();
+    ctx.rotate(-0.22);
+    ctx.beginPath();
+    ctx.rect(-r * 1.05, -r * 1.25, r * 2.1, r * 1.05);
+    this._ink(b.id === "inferno" ? "#5a4a48" : "#2f7a6b", 3);
+    ctx.save();
+    ctx.clip();
+    ctx.beginPath();
+    ctx.rect(-r * 1.05, -r * 0.6, r * 2.1, r * 0.5);
+    this._hatch(0.35);
+    ctx.restore();
+    // ventanilla y letrero
+    ctx.beginPath();
+    ctx.rect(-r * 0.75, -r * 1.05, r * 0.9, r * 0.6);
+    this._ink("#bfe2ea", 2);
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.55, -r * 0.95);
+    ctx.lineTo(-r * 0.2, -r * 0.6);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.rect(r * 0.25, -r * 1.05, r * 0.65, r * 0.28);
+    this._ink("#ffd84a", 1.8);
+    ctx.fillStyle = INK;
+    ctx.font = `900 ${Math.round(r * 0.2)}px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("DIARIO", r * 0.575, -r * 0.9);
+    // pata doblada
+    ctx.beginPath();
+    ctx.moveTo(r * 0.7, -r * 0.2);
+    ctx.lineTo(r * 0.95, r * 0.15);
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Letrero roto de una "Tiendita" (guiño a la tienda del juego). */
+  _shopSign(o, b, t) {
+    const ctx = this.ctx;
+    const r = o.r;
+    // poste
+    ctx.beginPath();
+    ctx.rect(-3.5, -r * 2.6, 7, r * 2.6);
+    this._ink("#7d7062", 2.4);
+    const tilt = (o.rot - 0.5) * 0.5 + Math.sin(t * 2 + o.seed) * 0.04;
+    ctx.save();
+    ctx.translate(0, -r * 2.5);
+    ctx.rotate(tilt);
+    const w = r * 2.2, h = r * 0.95;
+    // tablero partido: falta una esquina
+    ctx.beginPath();
+    ctx.moveTo(-w / 2, -h);
+    ctx.lineTo(w * 0.28, -h);
+    ctx.lineTo(w * 0.36, -h * 0.55);
+    ctx.lineTo(w * 0.5, -h * 0.42);
+    ctx.lineTo(w / 2, 0);
+    ctx.lineTo(-w / 2, 0);
+    ctx.closePath();
+    this._ink(b.id === "inferno" ? "#c9a46a" : "#f4c430", 3);
+    ctx.save();
+    ctx.clip();
+    ctx.beginPath();
+    ctx.rect(-w / 2, -h * 0.35, w, h * 0.4);
+    this._hatch(0.3);
+    ctx.restore();
+    ctx.fillStyle = "#c4553a";
+    ctx.font = `900 ${Math.round(r * 0.42)}px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("TIENDI", -w * 0.07, -h * 0.5);
+    // pedazo caído en el suelo con "TA"
+    ctx.restore();
+    ctx.save();
+    ctx.translate(r * 1.2, -3);
+    ctx.rotate(0.5);
+    ctx.beginPath();
+    ctx.moveTo(-9, -8);
+    ctx.lineTo(9, -6);
+    ctx.lineTo(7, 7);
+    ctx.lineTo(-10, 5);
+    ctx.closePath();
+    this._ink(b.id === "inferno" ? "#c9a46a" : "#f4c430", 2.4);
+    ctx.fillStyle = "#c4553a";
+    ctx.font = `900 9px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("TA", 0, 0);
+    ctx.restore();
   }
 
   _rubble(o, b) {
@@ -2065,6 +2321,55 @@ export class Renderer {
     ctx.restore();
   }
 
+  /** Filtro de luz según la hora del día (transición suave entre fases). */
+  _drawLighting(game, camX, camY, t) {
+    const ctx = this.ctx;
+    const { W, H, zoom } = this;
+    const dt = Math.min(0.1, Math.max(0, t - this.lastT));
+    this.lastT = t;
+    const target = daytimeForWave(game.wave);
+    const w = this.lightW;
+    for (let i = 0; i < 4; i++) {
+      const goal = i === target ? 1 : 0;
+      w[i] += (goal - w[i]) * Math.min(1, dt * 0.8);
+    }
+    ctx.save();
+    ctx.globalCompositeOperation = "multiply";
+    // amanecer: pálido y rosado
+    if (w[0] > 0.01) {
+      ctx.globalAlpha = w[0] * 0.32;
+      ctx.fillStyle = "#f2d9e4";
+      ctx.fillRect(0, 0, W, H);
+    }
+    // tarde: naranja cálido
+    if (w[2] > 0.01) {
+      ctx.globalAlpha = w[2] * 0.5;
+      ctx.fillStyle = "#ffae6a";
+      ctx.fillRect(0, 0, W, H);
+    }
+    // noche: morado azulado con un halo de luz alrededor del jugador
+    if (w[3] > 0.01) {
+      const p = game.player;
+      const px = (p.x - camX) * zoom + W / 2;
+      const py = (p.y - 18 - camY) * zoom + H / 2;
+      const g = ctx.createRadialGradient(px, py, 70 * zoom, px, py, 360 * zoom);
+      g.addColorStop(0, "#fff4dc");
+      g.addColorStop(0.45, "#a99ad0");
+      g.addColorStop(1, "#4a3d8a");
+      ctx.globalAlpha = w[3] * 0.85;
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+    }
+    ctx.restore();
+    if (w[0] > 0.01) {
+      // un velo claro encima para el tono "lavado" del amanecer
+      ctx.globalAlpha = w[0] * 0.08;
+      ctx.fillStyle = "#fff8ee";
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = 1;
+    }
+  }
+
   _drawFog(game, camX, camY) {
     const ctx = this.ctx;
     const { W, H, zoom } = this;
@@ -2259,6 +2564,25 @@ export class Renderer {
       const k = pt.life / pt.maxLife;
       const size = pt.shrink ? pt.size * (0.35 + 0.65 * k) : pt.size;
       const y = pt.y - (pt.z || 0);
+      if (pt.puff) {
+        // nubecita de humo de cómic: tres bolas con contorno que crecen y se desvanecen
+        const r = pt.size * (1 + (1 - k) * 1.5);
+        ctx.globalAlpha = Math.min(1, k * 1.6) * 0.9;
+        ctx.beginPath();
+        for (let i = 0; i < 3; i++) {
+          const a = pt.rot + (i * TAU) / 3;
+          const bx = pt.x + Math.cos(a) * r * 0.55, by = y + Math.sin(a) * r * 0.45;
+          ctx.moveTo(bx + r * 0.7, by);
+          ctx.arc(bx, by, r * 0.7, 0, TAU);
+        }
+        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+        ctx.fillStyle = pt.color;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        continue;
+      }
       if (pt.glow) {
         if (pt.size > 9) {
           // destello de muerte: estallido de cómic

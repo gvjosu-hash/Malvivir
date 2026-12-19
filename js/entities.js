@@ -299,6 +299,7 @@ export class Particle {
     this.color = color;
     this.drag = opts.drag ?? 4;
     this.glow = !!opts.glow;
+    this.puff = !!opts.puff; // nubecita de humo de cómic
     this.shrink = opts.shrink ?? true;
     this.rot = Math.random() * TAU;
     this.vr = rand(-12, 12);
@@ -367,5 +368,8 @@ export class Decal {
       this.blobs.push([Math.cos(a) * d, Math.sin(a) * d, size * rand(0.25, 0.6)]);
     }
     this.alpha = 0.55;
+    this.base = 0.55;
+    this.age = 0;
+    this.life = Infinity; // las de los zombis se desvanecen poco a poco
   }
 }

@@ -9,6 +9,9 @@ import { BIOMES, biomeForWave } from "./biomes.js";
 import { SODAS, SODA_MAX } from "./sodas.js";
 import { TAU, clamp, damp, dist2, pickWeighted, rand, randInt } from "./utils.js";
 
+// Frases al cambiar la hora del día (ver DAYTIME en render.js)
+const TIME_LINES = { 2: "Sale el sol sobre las ruinas", 4: "Cae la tarde…", 7: "Anochece. No te alejes de la luz." };
+const STAINS = ["#a8364a", "#6f8a3e", "#7b5a3c", "#8a3a52"];
 const LIMITS = { particles: 520, texts: 70, decals: 140 };
 
 /** Elimina en sitio los elementos con `dead === true`. */
@@ -196,7 +199,8 @@ export class Game {
       ? "¡Se acerca el jefe de la zona!"
       : ev ? `${ev.name}: ${ev.sub}`
       : this.bigToSpawn ? "¡Se acercan brutos gigantes!"
-      : n % 10 === 1 ? `Zona ${this.zone + 1}: ${this.world.biome.name}` : "";
+      : n % 10 === 1 ? `Zona ${this.zone + 1}: ${this.world.biome.name}`
+      : TIME_LINES[(n - 1) % 10] || "";
     this._banner(`OLEADA ${n}`, sub, ev ? 3.2 : 2.6);
     this.sfx.waveStart();
   }
@@ -546,6 +550,12 @@ export class Game {
       const s = rand(120, 320);
       this._particle(mx, my, Math.cos(a) * s, Math.sin(a) * s, rand(0.06, 0.14), rand(2, 3.5), "#ffd27a", { glow: true, drag: 10 });
     }
+    // nubecita de humo de tinta en la boca del cañón
+    if (Math.random() < 0.7) {
+      const a = base + rand(-0.4, 0.4);
+      this._particle(mx + Math.cos(base) * 6, my + Math.sin(base) * 6, Math.cos(a) * 60 + p.vx * 0.5, Math.sin(a) * 60 - 25 + p.vy * 0.5,
+        rand(0.35, 0.5), rand(4, 6.5), "#f3ead6", { puff: true, gravity: false, drag: 5, shrink: false, z: 22 });
+    }
     this.sfx.shoot();
   }
 
@@ -621,7 +631,10 @@ export class Game {
       this._particle(z.x, z.y, Math.cos(a) * s + nx * bias, Math.sin(a) * s + ny * bias, rand(0.3, 0.8), rand(2.5, big ? 7 : 5), colors[i % 4], { drag: 5 });
     }
     this._particle(z.x, z.y, 0, 0, 0.12, z.r * 1.2, "#ffb07a", { glow: true, shrink: true });
-    this.decals.push(new Decal(z.x + nx * 8, z.y + ny * 8, z.r * 1.4, Math.random() < 0.5 ? "#c23a50" : "#4f9f80"));
+    // mancha de pintura/lodo que se desvanece despacio
+    const stain = new Decal(z.x + nx * 8, z.y + ny * 8, z.r * 1.4, STAINS[(Math.random() * STAINS.length) | 0]);
+    stain.life = 16;
+    this.decals.push(stain);
     if (this.decals.length > LIMITS.decals) this.decals.shift();
 
     this.addTrauma(big ? 0.35 : 0.06);
@@ -806,7 +819,8 @@ export class Game {
       this._particle(x, y, Math.cos(a) * sp, Math.sin(a) * sp, rand(0.3, 0.7), rand(3, 7), i % 3 ? color : "#3a3335", { drag: 4 });
     }
     const scorch = new Decal(x, y, r * 0.45, "#3a3335");
-    scorch.alpha = 0.3;
+    scorch.alpha = scorch.base = 0.3;
+    scorch.life = 20;
     this.decals.push(scorch);
     this.addTrauma(0.4);
     this.sfx.explosion();
@@ -1112,6 +1126,14 @@ export class Game {
     compact(this.corpses);
     for (const pt of this.particles) pt.update(dt);
     compact(this.particles);
+    for (const d of this.decals) {
+      d.age += dt;
+      if (d.age > d.life - 6) {
+        d.alpha = d.base * Math.max(0, (d.life - d.age) / 6);
+        if (d.age >= d.life) d.dead = true;
+      }
+    }
+    compact(this.decals);
     for (const t of this.texts) t.update(dt);
     compact(this.texts);
     this.banner.t -= dt;
