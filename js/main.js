@@ -39,7 +39,7 @@ function setPlayingUI(on) {
 }
 
 function getBest() {
-  return parseInt(localStorage.getItem(BEST_KEY) || "0", 10) || 0;
+  try { return parseInt(localStorage.getItem(BEST_KEY) || "0", 10) || 0; } catch { return 0; }
 }
 
 // ---------------------------------------------------------------- inicio
@@ -214,7 +214,7 @@ function onGameOver(stats) {
 
   const prevBest = getBest();
   const isRecord = stats.score > prevBest;
-  if (isRecord) localStorage.setItem(BEST_KEY, String(stats.score));
+  if (isRecord) { try { localStorage.setItem(BEST_KEY, String(stats.score)); } catch { /* sin almacenamiento */ } }
 
   $("sum-wave").textContent = stats.wave;
   $("sum-level").textContent = stats.level;

@@ -7,7 +7,7 @@ export class Sfx {
     this.ctx = null;
     this.master = null;
     this.noiseBuf = null;
-    this.muted = localStorage.getItem(STORAGE_KEY) === "1";
+    try { this.muted = localStorage.getItem(STORAGE_KEY) === "1"; } catch { this.muted = false; }
     this.lastPlayed = {};
   }
 
@@ -34,7 +34,7 @@ export class Sfx {
 
   setMuted(m) {
     this.muted = m;
-    localStorage.setItem(STORAGE_KEY, m ? "1" : "0");
+    try { localStorage.setItem(STORAGE_KEY, m ? "1" : "0"); } catch { /* sin almacenamiento */ }
     if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.55, this.ctx.currentTime, 0.02);
   }
 
