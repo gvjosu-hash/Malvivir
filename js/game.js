@@ -3,6 +3,7 @@ import { PLAYER, MAX_ALIVE, waveConfig, xpForLevel } from "./config.js";
 import { Player, Zombie, Bullet, Orb, Particle, FloatingText, Decal } from "./entities.js";
 import { rollUpgrades, applyUpgrade } from "./upgrades.js";
 import { itemState } from "./shop.js";
+import { World } from "./world.js";
 import { TAU, clamp, damp, dist2, pickWeighted, rand, randInt } from "./utils.js";
 
 const LIMITS = { particles: 520, texts: 70, decals: 140 };
@@ -36,6 +37,7 @@ export class Game {
 
   reset() {
     this.player = new Player();
+    this.world = new World();
     this.zombies = [];
     this.bullets = [];
     this.orbs = [];
@@ -124,6 +126,7 @@ export class Game {
     if (this.state === "playing") {
       p.target = this._findTarget();
       p.update(sdt, input.getMove());
+      this.world.resolve(p, p.r);
       this._updateWeapon(sdt, input.isFiring());
       this._updateWaves(sdt);
     }
@@ -262,9 +265,9 @@ export class Game {
       for (let i = 0; i < 18; i++) {
         const a = Math.random() * TAU;
         const s = rand(60, 220);
-        this._particle(p.x, p.y, Math.cos(a) * s, Math.sin(a) * s, rand(0.3, 0.6), rand(2, 4), "#b3171c");
+        this._particle(p.x, p.y, Math.cos(a) * s, Math.sin(a) * s, rand(0.3, 0.6), rand(2, 4), "#d23a4f");
       }
-      this.decals.push(new Decal(p.x, p.y, 16, "#5a0f0c"));
+      this.decals.push(new Decal(p.x, p.y, 16, "#b8304a"));
     }
     item.apply(p, this);
     this.shopLevels[item.id] = st.level + 1;
@@ -286,7 +289,7 @@ export class Game {
     const cfg = this.waveCfg;
     const pos = this._edgePoint();
     if (this.bigToSpawn > 0 && this.toSpawn <= cfg.count * 0.6) {
-      this.zombies.push(new Zombie("brute", pos.x, pos.y, { ...cfg, big: true }));
+      this._addZombie(new Zombie("brute", pos.x, pos.y, { ...cfg, big: true }));
       this.bigToSpawn--;
       return;
     }
@@ -295,9 +298,14 @@ export class Game {
     let size = type === "brute" ? 1 : randInt(1, cfg.groupMax);
     if (type === "runner") size += 1;
     for (let i = 0; i < size && this.toSpawn > 0; i++) {
-      this.zombies.push(new Zombie(type, pos.x + rand(-45, 45), pos.y + rand(-45, 45), cfg));
+      this._addZombie(new Zombie(type, pos.x + rand(-45, 45), pos.y + rand(-45, 45), cfg));
       this.toSpawn--;
     }
+  }
+
+  _addZombie(z) {
+    this.world.resolve(z, z.r);
+    this.zombies.push(z);
   }
 
   // --------------------------------------------------------------- combate
@@ -309,15 +317,22 @@ export class Game {
     // Solo zombis visibles (con un pequeño margen) y dentro del alcance
     const hw = this.view.w / 2 + 10, hh = this.view.h / 2 + 10;
     const visible = (z) => Math.abs(z.x - this.cam.x) < hw && Math.abs(z.y - this.cam.y) < hh;
+    // Y con línea de visión (las rocas y bloques tapan)
+    const los = (z) => !this.world.tallOnSegment(p.x, p.y, z.x, z.y, -2);
+    const cands = [];
     for (const z of this.zombies) {
       const d = dist2(p.x, p.y, z.x, z.y);
-      if (d < r2 && d < bd && visible(z)) { bd = d; best = z; }
+      if (d < r2 && visible(z)) cands.push([d, z]);
+    }
+    cands.sort((a, b) => a[0] - b[0]);
+    for (const [d, z] of cands) {
+      if (los(z)) { bd = d; best = z; break; }
     }
     // Histéresis: mantener el objetivo actual si sigue siendo razonable
     const cur = p.target;
     if (cur && !cur.dead && best && cur !== best) {
       const cd = dist2(p.x, p.y, cur.x, cur.y);
-      if (cd < r2 && cd < bd * 1.35 && visible(cur)) return cur;
+      if (cd < r2 && cd < bd * 1.35 && visible(cur) && los(cur)) return cur;
     }
     return best;
   }
@@ -366,7 +381,7 @@ export class Game {
     for (let i = 0; i < 4; i++) {
       const a = Math.atan2(ny, nx) + rand(-0.7, 0.7);
       const s = rand(80, 260);
-      this._particle(z.x, z.y, Math.cos(a) * s, Math.sin(a) * s, rand(0.2, 0.45), rand(2, 4), i % 2 ? "#8a1a14" : "#5f7a2a");
+      this._particle(z.x, z.y, Math.cos(a) * s, Math.sin(a) * s, rand(0.2, 0.45), rand(2, 4), i % 2 ? "#d23a4f" : "#5fb38c");
     }
     this.sfx.hit();
     if (z.hp <= 0) this._killZombie(z, nx, ny);
@@ -391,11 +406,11 @@ export class Game {
       const a = Math.random() * TAU;
       const s = rand(60, big ? 420 : 300);
       const bias = 140;
-      const colors = ["#7d1612", "#a1221a", "#4f6b22", z.def.skin];
+      const colors = ["#c8304a", "#ef6a6a", "#4fa07e", z.def.skin];
       this._particle(z.x, z.y, Math.cos(a) * s + nx * bias, Math.sin(a) * s + ny * bias, rand(0.3, 0.8), rand(2.5, big ? 7 : 5), colors[i % 4], { drag: 5 });
     }
     this._particle(z.x, z.y, 0, 0, 0.18, z.r * 2.2, "#ff9a5a", { glow: true, shrink: false });
-    this.decals.push(new Decal(z.x + nx * 8, z.y + ny * 8, z.r * 1.4, Math.random() < 0.5 ? "#4a0e0b" : "#2f3d14"));
+    this.decals.push(new Decal(z.x + nx * 8, z.y + ny * 8, z.r * 1.4, Math.random() < 0.5 ? "#c23a50" : "#4f9f80"));
     if (this.decals.length > LIMITS.decals) this.decals.shift();
 
     this.addTrauma(big ? 0.35 : 0.06);
@@ -414,7 +429,7 @@ export class Game {
     for (let i = 0; i < 12; i++) {
       const a = Math.random() * TAU;
       const s = rand(80, 260);
-      this._particle(p.x, p.y, Math.cos(a) * s, Math.sin(a) * s, rand(0.25, 0.5), rand(2, 4), "#c41e24");
+      this._particle(p.x, p.y, Math.cos(a) * s, Math.sin(a) * s, rand(0.25, 0.5), rand(2, 4), "#d23a4f");
     }
     // Empujar al zombi y un poco al jugador
     z.kx -= nx * 420 / z.mass;
@@ -435,9 +450,9 @@ export class Game {
     for (let i = 0; i < 60; i++) {
       const a = Math.random() * TAU;
       const s = rand(80, 520);
-      this._particle(p.x, p.y, Math.cos(a) * s, Math.sin(a) * s, rand(0.5, 1.4), rand(3, 7), i % 3 ? "#9e1a17" : "#3e5566", { drag: 3 });
+      this._particle(p.x, p.y, Math.cos(a) * s, Math.sin(a) * s, rand(0.5, 1.4), rand(3, 7), i % 3 ? "#c8304a" : "#f2b632", { drag: 3 });
     }
-    this.decals.push(new Decal(p.x, p.y, 34, "#5a0f0c"));
+    this.decals.push(new Decal(p.x, p.y, 34, "#b8304a"));
     this.sfx.gameOver();
   }
 
@@ -471,7 +486,7 @@ export class Game {
   chooseUpgrade(upgrade) {
     const p = this.player;
     applyUpgrade(p, upgrade);
-    this._text(p.x, p.y - p.r - 14, upgrade.name, upgrade.color, 17);
+    this._text(p.x, p.y - p.r - 14, upgrade.name, "#ffffff", 17);
     for (let i = 0; i < 28; i++) {
       const a = (i / 28) * TAU;
       this._particle(p.x, p.y, Math.cos(a) * 260, Math.sin(a) * 260, 0.5, 4, upgrade.color, { glow: true, drag: 5 });
@@ -523,6 +538,9 @@ export class Game {
       }
     }
 
+    // Obstáculos del escenario
+    for (const z of zs) this.world.resolve(z, z.r);
+
     // Contacto con el jugador
     if (!p.alive) return;
     for (const z of zs) {
@@ -544,6 +562,15 @@ export class Game {
     const zs = this.zombies;
     for (const b of this.bullets) {
       b.update(dt);
+      if (!b.dead && this.world.tallOnSegment(b.px, b.py, b.x, b.y, b.r)) {
+        b.dead = true;
+        for (let i = 0; i < 4; i++) {
+          const a = Math.atan2(-b.vy, -b.vx) + rand(-0.9, 0.9);
+          const s = rand(60, 200);
+          this._particle(b.x, b.y, Math.cos(a) * s, Math.sin(a) * s, rand(0.2, 0.4), rand(2, 4), "#e9dccb", { drag: 6 });
+        }
+        continue;
+      }
       if (b.dead) continue;
       for (const z of zs) {
         if (z.dead || b.hit.has(z)) continue;

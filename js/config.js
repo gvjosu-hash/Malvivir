@@ -25,9 +25,9 @@ export const ZOMBIE_TYPES = {
     xp: 1,
     score: 10,
     mass: 1,
-    body: "#56663d",
-    skin: "#8ea35a",
-    shirt: "#4a3c33",
+    body: "#4f5680", // pantalón
+    skin: "#97c79a",
+    shirt: "#7a7fb0", // camisa
   },
   runner: {
     name: "Corredor",
@@ -38,9 +38,9 @@ export const ZOMBIE_TYPES = {
     xp: 1,
     score: 15,
     mass: 0.6,
-    body: "#7a3b2c",
-    skin: "#b9a074",
-    shirt: "#2f3a40",
+    body: "#3f4a63",
+    skin: "#b8d68c",
+    shirt: "#e0675e",
   },
   brute: {
     name: "Bruto",
@@ -51,9 +51,9 @@ export const ZOMBIE_TYPES = {
     xp: 6,
     score: 60,
     mass: 4,
-    body: "#45404f",
-    skin: "#7f8c74",
-    shirt: "#2a2530",
+    body: "#3b3656",
+    skin: "#86b3a2",
+    shirt: "#66558a",
   },
 };
 

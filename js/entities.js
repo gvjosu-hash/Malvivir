@@ -197,10 +197,13 @@ export class Particle {
     this.drag = opts.drag ?? 4;
     this.glow = !!opts.glow;
     this.shrink = opts.shrink ?? true;
+    this.rot = Math.random() * TAU;
+    this.vr = rand(-12, 12);
     this.dead = false;
   }
 
   update(dt) {
+    this.rot += this.vr * dt;
     this.x += this.vx * dt;
     this.y += this.vy * dt;
     const k = 1 - damp(this.drag, dt);
