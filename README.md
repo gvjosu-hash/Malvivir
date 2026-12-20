@@ -18,6 +18,14 @@ Abre **http://localhost:8000** en el navegador.
 
 Para probarlo en el móvil, conecta el teléfono a la misma red Wi-Fi y abre `http://<IP-de-tu-PC>:8000`.
 
+## APK de Android
+
+Cada vez que se suben cambios del juego, GitHub Actions compila una APK (`.github/workflows/apk.yml`) y la publica en *Releases*. La última siempre está en:
+
+https://github.com/gvjosu-hash/Malvivir/releases/latest/download/malvivir.apk
+
+La APK es un envoltorio mínimo (`android/`) que muestra el juego a pantalla completa con un WebView, sin internet: los archivos van dentro. Está firmada con la clave de depuración, así que sirve para instalarla y probarla, pero no para subirla a la Play Store.
+
 ## Controles
 
 | | Táctil | PC |
