@@ -108,8 +108,9 @@ button { font-family: inherit; color: inherit; border: none; background: none; c
 .hud-pill {
   position: absolute;
   top: calc(12px + var(--safe-t));
-  left: 50%;
-  transform: translateX(-50%) rotate(-0.6deg);
+  /* a la derecha, junto a los botones de música y sonido: así nunca pisa la barra de vida */
+  right: calc(118px + var(--safe-r));
+  transform: rotate(-0.6deg);
   display: flex;
   align-items: center;
   background: var(--dots), var(--paper);
@@ -136,8 +137,16 @@ button { font-family: inherit; color: inherit; border: none; background: none; c
 .stat.crystal b { color: var(--teal-d); }
 
 /* En móvil la pastilla va debajo de las barras, a la izquierda, y deja libre el lado derecho */
+/* Móvil en horizontal: todo más compacto para que quepa en una sola fila */
+@media (max-height: 500px) and (min-width: 701px) {
+  .bars { width: clamp(120px, 22vw, 200px); }
+  .hud-pill { padding: 1px 3px; }
+  .stat { padding: 2px 6px; gap: 3px; }
+  .stat svg { width: 14px; height: 14px; }
+  .stat b { font-size: 13px; }
+}
 @media (max-width: 700px) {
-  .hud-pill { top: calc(66px + var(--safe-t)); left: calc(10px + var(--safe-l)); transform: rotate(-0.6deg); padding: 1px 3px; }
+  .hud-pill { top: calc(66px + var(--safe-t)); left: calc(10px + var(--safe-l)); right: auto; padding: 1px 3px; }
   .stat { padding: 2px 6px; gap: 3px; }
   .stat svg { width: 14px; height: 14px; }
   .stat b { font-size: 12px; }
