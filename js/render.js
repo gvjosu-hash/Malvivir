@@ -81,7 +81,8 @@ export class Renderer {
   }
 
   resize() {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // En móviles la pantalla ya es muy densa: 1.5 se ve nítido y cuesta casi la mitad que 2
+    this.dpr = Math.min(window.devicePixelRatio || 1, this.input.isTouch ? 1.5 : 2);
     this.W = window.innerWidth;
     this.H = window.innerHeight;
     this.canvas.width = Math.round(this.W * this.dpr);
@@ -90,7 +91,7 @@ export class Renderer {
     this.chunkScale = Math.min(this.zoom * this.dpr, 2);
     this.chunks = new Map();
     this.sprites = new Map();
-    this._buildVignette();
+    this.overlayKey = null;
   }
 
   viewSize() {
@@ -139,12 +140,19 @@ export class Renderer {
     this.grain = ctx.createPattern(n, "repeat");
   }
 
-  _buildVignette() {
+  /** Cielo de la zona + viñeta en una sola imagen (una pasada a pantalla completa en vez de dos). */
+  _buildOverlay(b) {
     const c = document.createElement("canvas");
     c.width = Math.max(1, Math.round(this.W / 2));
     c.height = Math.max(1, Math.round(this.H / 2));
     const g = c.getContext("2d");
     const w = c.width, h = c.height;
+    const sky = g.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, b.sky[0]);
+    sky.addColorStop(0.45, "rgba(0,0,0,0)");
+    sky.addColorStop(1, b.sky[1]);
+    g.fillStyle = sky;
+    g.fillRect(0, 0, w, h);
     const grd = g.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.hypot(w, h) * 0.56);
     grd.addColorStop(0, "rgba(40,20,10,0)");
     grd.addColorStop(0.7, "rgba(50,25,12,0.16)");
@@ -362,9 +370,12 @@ export class Renderer {
     // ---- Pantalla
     this._drawLighting(game, camX, camY, t);
     this._drawAmbient(biome, camX, camY, t);
-    this._drawSky(biome);
+    if (this.overlayKey !== biome.id) {
+      this._buildOverlay(biome);
+      this.overlayKey = biome.id;
+    }
     ctx.drawImage(this.vignette, 0, 0, W, H);
-    this._drawFilm(t);
+    this._drawFilm(t, !this.input.isTouch);
     if (game.event === "fog" && game.state === "playing") this._drawFog(game, camX, camY);
     this._drawDamageOverlay(game);
     this._drawIris(game, camX, camY);
@@ -2739,26 +2750,27 @@ export class Renderer {
     }
   }
 
-  _drawSky(b) {
-    const ctx = this.ctx;
-    const g = ctx.createLinearGradient(0, 0, 0, this.H);
-    g.addColorStop(0, b.sky[0]);
-    g.addColorStop(0.45, "rgba(0,0,0,0)");
-    g.addColorStop(1, b.sky[1]);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, this.W, this.H);
-  }
-
   /** Grano, parpadeo y rayas de película antigua. */
-  _drawFilm(t) {
+  _drawFilm(t, grain = true) {
     const ctx = this.ctx;
     const { W, H } = this;
+    // El grano es una capa extra a pantalla completa: en móvil se omite (apenas se nota y calienta)
+    if (grain) this._drawGrain(W, H);
+    this._drawFlicker(t, W, H);
+  }
+
+  _drawGrain(W, H) {
+    const ctx = this.ctx;
     ctx.save();
     ctx.translate(-Math.floor(Math.random() * 192), -Math.floor(Math.random() * 192));
     ctx.globalAlpha = 0.55;
     ctx.fillStyle = this.grain;
     ctx.fillRect(0, 0, W + 192, H + 192);
     ctx.restore();
+  }
+
+  _drawFlicker(t, W, H) {
+    const ctx = this.ctx;
     const fl = Math.sin(t * 31) * Math.sin(t * 17.3);
     if (fl > 0.6) {
       ctx.fillStyle = `rgba(255,240,210,${((fl - 0.6) * 0.08).toFixed(3)})`;

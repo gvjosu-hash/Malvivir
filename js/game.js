@@ -12,7 +12,7 @@ import { TAU, clamp, damp, dist2, pickWeighted, rand, randInt } from "./utils.js
 // Frases al cambiar la hora del día (ver DAYTIME en render.js)
 const TIME_LINES = { 2: "Sale el sol sobre las ruinas", 4: "Cae la tarde…", 7: "Anochece. No te alejes de la luz." };
 const STAINS = ["#a8364a", "#6f8a3e", "#7b5a3c", "#8a3a52"];
-const LIMITS = { particles: 520, texts: 70, decals: 140 };
+const LIMITS = { particles: 360, texts: 50, decals: 110 };
 
 /** Elimina en sitio los elementos con `dead === true`. */
 function compact(arr) {
@@ -544,14 +544,15 @@ export class Game {
     }
     p.muzzle = 0.05;
     p.recoil = 5;
-    this.addTrauma(0.05 + 0.015 * n);
-    for (let i = 0; i < 3; i++) {
+    this.addTrauma(0.03, 0.14);
+    const sparks = p.fireInterval < 0.12 ? 1 : 3;
+    for (let i = 0; i < sparks; i++) {
       const a = base + rand(-0.5, 0.5);
       const s = rand(120, 320);
       this._particle(mx, my, Math.cos(a) * s, Math.sin(a) * s, rand(0.06, 0.14), rand(2, 3.5), "#ffd27a", { glow: true, drag: 10 });
     }
     // nubecita de humo de tinta en la boca del cañón
-    if (Math.random() < 0.7) {
+    if (Math.random() < Math.min(0.7, p.fireInterval * 2.5) && this.particles.length < 260) {
       const a = base + rand(-0.4, 0.4);
       this._particle(mx + Math.cos(base) * 6, my + Math.sin(base) * 6, Math.cos(a) * 60 + p.vx * 0.5, Math.sin(a) * 60 - 25 + p.vy * 0.5,
         rand(0.35, 0.5), rand(4, 6.5), "#f3ead6", { puff: true, gravity: false, drag: 5, shrink: false, z: 22 });
@@ -573,10 +574,11 @@ export class Game {
     z.kx += (nx * kb) / z.mass;
     z.ky += (ny * kb) / z.mass;
     // con mucha cadencia, solo se muestran algunos números para no tapar la acción
-    if (!quiet && (crit || this.texts.length < 28)) {
+    if (!quiet && (crit ? this.texts.length < 40 : this.texts.length < 14)) {
       this._text(z.x, z.y - z.r - 4, crit ? `${dmg}!` : `${dmg}`, crit ? "#ffe066" : "#ffffff", crit ? 22 : 15);
     }
-    for (let i = 0; i < (quiet ? 1 : 4); i++) {
+    const splats = quiet ? 1 : this.particles.length > 220 ? 1 : this.particles.length > 120 ? 2 : 4;
+    for (let i = 0; i < splats; i++) {
       const a = Math.atan2(ny, nx) + rand(-0.7, 0.7);
       const s = rand(80, 260);
       this._particle(z.x, z.y, Math.cos(a) * s, Math.sin(a) * s, rand(0.2, 0.45), rand(2, 4), i % 2 ? "#d23a4f" : "#5fb38c");
@@ -637,7 +639,8 @@ export class Game {
     this.decals.push(stain);
     if (this.decals.length > LIMITS.decals) this.decals.shift();
 
-    this.addTrauma(big ? 0.35 : 0.06);
+    if (big) this.addTrauma(0.35);
+    else this.addTrauma(0.05, 0.22);
     this.sfx.zombieDeath(big);
   }
 
@@ -686,8 +689,11 @@ export class Game {
     this.sfx.gameOver();
   }
 
-  addTrauma(v) {
-    this.trauma = Math.min(1, this.trauma + v);
+  /** Temblor de pantalla. `cap` limita lo que pueden sumar los eventos pequeños y frecuentes
+   *  (disparos, bajas normales) para que con mucha cadencia la pantalla no tiemble sin parar. */
+  addTrauma(v, cap = 1) {
+    if (this.trauma >= cap) return;
+    this.trauma = Math.min(cap, this.trauma + v);
   }
 
   // ------------------------------------------------- acciones de los zombis

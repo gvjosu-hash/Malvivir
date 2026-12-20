@@ -409,7 +409,9 @@ window.addEventListener("keydown", (e) => {
 });
 
 // ------------------------------------------------------------------- bucle
+let staticDrawn = null; // estado ya dibujado mientras el juego está detenido
 function resize() {
+  staticDrawn = null;
   renderer.resize();
   game.view = renderer.viewSize();
 }
@@ -417,17 +419,30 @@ window.addEventListener("resize", resize);
 window.addEventListener("orientationchange", () => setTimeout(resize, 150));
 resize();
 
+// Bucle principal limitado a ~60 fps: en pantallas de 120 Hz (p. ej. Galaxy S22) dibujar
+// el doble de fotogramas no se nota en este juego, pero gasta batería y calienta el teléfono.
+const FRAME_MS = 1000 / 60;
 let last = performance.now();
+let nextFrame = 0;
 function frame(now) {
+  requestAnimationFrame(frame);
+  // el menú de inicio va a 30 fps; la partida, a 60 (también en pantallas de 90 y 120 Hz)
+  const gap = game.state === "menu" ? FRAME_MS * 2 : FRAME_MS;
+  if (now < nextFrame - 1.5) return;
+  nextFrame = now - nextFrame > gap ? now + gap : nextFrame + gap;
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   // En modo depuración, window.gameSpeed acelera la simulación (para pruebas)
   const steps = window.gameSpeed || 1;
   for (let i = 0; i < steps; i++) game.update(dt, input);
-  renderer.render(game);
+  // Con el juego detenido (subir de nivel, tienda, game over) la escena no cambia: se dibuja una vez
+  const frozen = game.state === "levelup" || game.state === "over";
+  if (!frozen || staticDrawn !== game.state) {
+    renderer.render(game);
+    staticDrawn = frozen ? game.state : null;
+  }
   music.update(game);
   updateHud();
-  requestAnimationFrame(frame);
 }
 
 document.body.classList.toggle("touch", input.isTouch);
