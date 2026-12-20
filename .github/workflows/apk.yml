@@ -1,0 +1,51 @@
+# Compila la APK de Android del juego y la publica como descarga en "Releases".
+name: APK de Android
+
+on:
+  push:
+    branches: [claude/amazing-faraday-0ldr99]
+    paths: ["index.html", "css/**", "js/**", "android/**", ".github/workflows/apk.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Compilar APK
+        working-directory: android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Preparar archivo
+        run: cp android/app/build/outputs/apk/release/app-release.apk malvivir.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: malvivir-apk
+          path: malvivir.apk
+
+      - name: Publicar en Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="apk-${{ github.run_number }}"
+          gh release create "$TAG" malvivir.apk \
+            --target "${{ github.sha }}" \
+            --title "Malvivir APK ${{ github.run_number }}" \
+            --notes "APK de prueba generada automáticamente desde ${{ github.sha }}. Descárgala en el móvil y ábrela para instalar (permite instalar apps de origen desconocido)." \
+            --latest

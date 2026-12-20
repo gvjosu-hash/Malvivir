@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Botón rojo con mira, contorno de tinta y brillo de dibujo animado -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#1e1a1d" android:pathData="M56,59m-25,0a25,25 0,1 1,50 0a25,25 0,1 1,-50 0" />
+    <path android:fillColor="#e2483d" android:strokeColor="#1e1a1d" android:strokeWidth="3.5"
+        android:pathData="M54,55m-24,0a24,24 0,1 1,48 0a24,24 0,1 1,-48 0" />
+    <path android:fillColor="#00000000" android:strokeColor="#fff4dc" android:strokeWidth="3.4"
+        android:pathData="M54,55m-10,0a10,10 0,1 1,20 0a10,10 0,1 1,-20 0" />
+    <path android:fillColor="#00000000" android:strokeColor="#fff4dc" android:strokeWidth="3.4" android:strokeLineCap="round"
+        android:pathData="M54,38v8 M54,64v8 M37,55h8 M63,55h8" />
+    <path android:fillColor="#fff4dc" android:pathData="M54,55m-2.6,0a2.6,2.6 0,1 1,5.2 0a2.6,2.6 0,1 1,-5.2 0" />
+    <path android:fillColor="#ffffff" android:pathData="M42,42m-4.5,0a4.5,3 -35,1 1,9 0a4.5,3 -35,1 1,-9 0" />
+</vector>

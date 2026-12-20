@@ -1,0 +1,42 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "com.malvivir.game"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.malvivir.game"
+        minSdk 26
+        targetSdk 34
+        versionCode Integer.parseInt(System.getenv("VERSION_CODE") ?: "1")
+        versionName "1.0." + (System.getenv("VERSION_CODE") ?: "0")
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Firmada con la clave de depuración: sirve para instalarla y probarla (no para la Play Store)
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "androidx.webkit:webkit:1.11.0"
+}
+
+// Copia el juego web (index.html, css, js) dentro de la APK antes de compilar
+tasks.register("copyWeb", Copy) {
+    from(rootProject.file("..")) {
+        include "index.html", "css/**", "js/**"
+    }
+    into file("src/main/assets/www")
+}
+preBuild.dependsOn "copyWeb"
