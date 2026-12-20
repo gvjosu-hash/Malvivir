@@ -160,6 +160,7 @@ button { font-family: inherit; color: inherit; border: none; background: none; c
   justify-content: center;
   color: var(--ink);
 }
+#btn-music { right: calc(62px + var(--safe-r)); }
 .icon-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
 .icon-btn svg { width: 22px; height: 22px; fill: currentColor; }
 .icon-btn .ico-off { display: none; }

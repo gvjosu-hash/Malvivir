@@ -3,6 +3,7 @@ import { Game } from "./game.js";
 import { Input } from "./input.js";
 import { Renderer } from "./render.js";
 import { Sfx } from "./audio.js";
+import { Music } from "./music.js";
 import { formatTime } from "./utils.js";
 import { SHOP_ITEMS, CURRENCY_ICON, itemState } from "./shop.js";
 import { SODAS, canSVG } from "./sodas.js";
@@ -13,13 +14,15 @@ const BEST_KEY = "malvivir.best";
 const canvas = $("game");
 const fireBtn = $("btn-fire");
 const muteBtn = $("btn-mute");
+const musicBtn = $("btn-music");
 
 const sfx = new Sfx();
+const music = new Music(sfx);
 const input = new Input(canvas, fireBtn);
 const renderer = new Renderer(canvas, input);
 const game = new Game(sfx);
 // Depuración: http://localhost:8000/?debug expone el juego en la consola (window.game)
-if (new URLSearchParams(location.search).has("debug")) Object.assign(window, { game, renderer });
+if (new URLSearchParams(location.search).has("debug")) Object.assign(window, { game, renderer, music });
 
 const screens = {
   start: $("screen-start"),
@@ -355,8 +358,40 @@ muteBtn.addEventListener("click", () => {
 });
 syncMute();
 
+function syncMusic() {
+  musicBtn.classList.toggle("muted", !music.enabled);
+  musicBtn.setAttribute("aria-label", music.enabled ? "Quitar música" : "Poner música");
+}
+function toggleMusic() {
+  sfx.unlock();
+  music.setEnabled(!music.enabled);
+  syncMusic();
+}
+musicBtn.addEventListener("click", () => {
+  toggleMusic();
+  musicBtn.blur();
+});
+syncMusic();
+
+// La música del menú empieza con el primer toque o tecla (los navegadores no dejan sonar antes)
+const firstGesture = () => {
+  sfx.unlock();
+  window.removeEventListener("pointerdown", firstGesture, true);
+  window.removeEventListener("keydown", firstGesture, true);
+};
+window.addEventListener("pointerdown", firstGesture, true);
+window.addEventListener("keydown", firstGesture, true);
+
+// Silencio total al salir de la pestaña o de la app
+document.addEventListener("visibilitychange", () => {
+  if (!sfx.ctx) return;
+  if (document.hidden) sfx.ctx.suspend();
+  else sfx.ctx.resume();
+});
+
 // ----------------------------------------------------------------- teclado
 window.addEventListener("keydown", (e) => {
+  if (e.code === "KeyN") toggleMusic();
   if (e.code === "KeyM") {
     sfx.unlock();
     sfx.setMuted(!sfx.muted);
@@ -390,6 +425,7 @@ function frame(now) {
   const steps = window.gameSpeed || 1;
   for (let i = 0; i < steps; i++) game.update(dt, input);
   renderer.render(game);
+  music.update(game);
   updateHud();
   requestAnimationFrame(frame);
 }

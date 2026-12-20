@@ -18,6 +18,18 @@ Abre **http://localhost:8000** en el navegador.
 
 Para probarlo en el móvil, conecta el teléfono a la misma red Wi-Fi y abre `http://<IP-de-tu-PC>:8000`.
 
+## Música
+
+Toda la música se genera en el momento con Web Audio (`js/music.js`): una pequeña banda de swing de dibujo animado antiguo, en tono menor. Tiene tuba, banjo, batería con escobillas y clarinete. La melodía tiene un estribillo fijo y una parte que se recompone en cada vuelta. Cambia según la situación:
+
+- En el menú suena tranquila.
+- En la partida se acelera y añade capas cuantos más zombis hay.
+- Con el jefe se vuelve más rápida y amenazante.
+- Al subir de nivel o en la tienda suena "tapada".
+- Al morir suena un trombón triste.
+
+Se quita con el botón de la nota musical o con la tecla <kbd>N</kbd>.
+
 ## APK de Android
 
 Cada vez que se suben cambios del juego, GitHub Actions compila una APK (`.github/workflows/apk.yml`) y la publica en *Releases*. La última siempre está en:
